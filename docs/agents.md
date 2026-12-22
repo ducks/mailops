@@ -17,22 +17,22 @@ The demo validates examples/inspect.toml and renders synthetic DNS records. The 
 
 ## Trace one change
 
-Start in tests/workflow.rs and follow the description edit through these files.
+Start in crates/mailops/tests/workflow.rs and follow the description edit through these files.
 
 | File | Responsibility |
 | --- | --- |
-| crates/mailops-cli/src/main.rs | Parse commands, resolve accounts, load configuration and present results |
+| crates/mailops/src/main.rs | Parse commands, resolve accounts, load configuration and present results |
 | crates/mailops-core/src/lib.rs | Parse strict versioned TOML and validate references and capabilities |
-| crates/mailops-provider/src/lib.rs | Define normalized snapshots, capabilities, actions and provider traits |
-| crates/mailops-backends/src/ | Registry, credential helpers, bearer transport and adapters other than SimpleLogin |
-| crates/mailops-simplelogin/src/lib.rs | Authenticate, paginate and normalize remote responses |
+| crates/mailops-core/src/provider/mod.rs | Define normalized snapshots, capabilities, actions and provider traits |
+| crates/mailops-provider/src/ | Registry, credential helpers, bearer transport and all provider adapters |
+| crates/mailops-provider/src/simplelogin/mod.rs | Authenticate, paginate and normalize remote responses |
 | crates/mailops-core/src/import.rs | Convert inventory into declarations without claiming ownership |
 | crates/mailops-core/src/plan.rs | Compare desired configuration, observed inventory and managed IDs |
-| crates/mailops-cli/src/apply.rs and storage.rs | Verify approval, lock state and persist the operation journal |
+| crates/mailops/src/apply.rs and storage.rs | Verify approval, lock state and persist the operation journal |
 | crates/mailops-core/src/reconcile.rs | Check the account before and after each mutation |
-| crates/mailops-simplelogin/src/write.rs | Translate a reviewed action into a provider request |
+| crates/mailops-provider/src/simplelogin/write.rs | Translate a reviewed action into a provider request |
 
-tests/providers/inspection.rs exercises read-only adapters through HTTP, CLI import, identity listing, audit and drift. Keep sending identities and account status separate from inbound routing. Check docs/identities.md for coverage.
+crates/mailops/tests/providers/inspection.rs exercises read-only adapters through HTTP, CLI import, identity listing, audit and drift. Keep sending identities and account status separate from inbound routing. Check docs/identities.md for coverage.
 
 ## What to preserve
 
@@ -44,6 +44,6 @@ tests/providers/inspection.rs exercises read-only adapters through HTTP, CLI imp
 
 ## Verify a patch
 
-Use `cargo test --locked --offline -p mailops-core` for planning changes. Add CLI and HTTP regression cases to tests/workflow.rs for provider behavior. Exercise both success and failure, check the requests actually sent and verify the next plan. Use fictitious addresses under reserved example domains.
+Use `cargo test --locked --offline -p mailops-core` for planning changes. Add CLI and HTTP regression cases to crates/mailops/tests/workflow.rs for provider behavior. Exercise both success and failure, check the requests actually sent and verify the next plan. Use fictitious addresses under reserved example domains.
 
-Run `make fmt` after editing Rust, then `make check` for formatting, Clippy, tests and the demo. Run `nix flake check` for packaging changes. Review `git diff --cached --check` and staged paths before committing. Keep README.md and docs/operations.md aligned with CLI behavior. See docs/development.md for release preparation and provider extension guidance.
+Run `make fmt` after editing Rust, then `make check` for formatting, Clippy, tests and the demo. Run `make package-check` and `nix flake check` for packaging changes. See docs/publishing.md for the release process. Review `git diff --cached --check` and staged paths before committing. Keep README.md and docs/operations.md aligned with CLI behavior. See docs/development.md for release preparation and provider extension guidance.

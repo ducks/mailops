@@ -12,6 +12,7 @@ jobs:
       - run: rustup update stable && rustup default stable
       - run: rustup component add clippy rustfmt
       - run: make setup
+      - run: make package-check
       - run: make release
       - uses: actions/upload-artifact@v4
         with:
