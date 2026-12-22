@@ -1,0 +1,119 @@
+//! Account-wide inventory checks. Never infer inactivity from absent events.
+use super::*;
+use mailops_provider::Support;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(local)?
+        .as_secs();
+    let mut accounts = Map::new();
+    for (name, settings) in &config.providers {
+        let provider = client(settings).map_err(remote)?;
+        let caps = provider.capabilities();
+        let inventory = provider.discover(&Map::new()).await.map_err(remote)?;
+        let mut findings: Map<Vec<String>> = Map::new();
+        let mut add =
+            |kind: &str, key: &str| findings.entry(kind.into()).or_default().push(key.into());
+        for (address, alias) in &inventory.aliases {
+            if !alias.enabled {
+                add("disabled_aliases", address)
+            }
+            if caps.description != Support::Unsupported && alias.description.trim().is_empty() {
+                add("missing_descriptions", address)
+            }
+            if alias.mailboxes.is_empty() {
+                add("no_explicit_route", address)
+            }
+            if alias
+                .mailboxes
+                .iter()
+                .any(|m| !inventory.mailboxes.contains_key(m))
+            {
+                add("broken_routes", address)
+            }
+        }
+        for (d, z) in &inventory.domains {
+            if z.catch_all {
+                add("catch_all_domains", d)
+            }
+            if z.catch_all && z.mailboxes.is_empty() {
+                add("catch_all_destination_unknown", d)
+            }
+            if z.mailboxes
+                .iter()
+                .any(|m| !inventory.mailboxes.contains_key(m))
+            {
+                add("broken_routes", d)
+            }
+        }
+        for (m, b) in &inventory.mailboxes {
+            if !b.verified {
+                add("unverified_or_unknown_mailboxes", m)
+            }
+        }
+        for (domain, zone) in config.domains.iter().filter(|(_, z)| z.provider == *name) {
+            for local in zone.aliases.keys() {
+                let key = format!("{local}@{domain}");
+                if !inventory.aliases.contains_key(&key) {
+                    add("missing_declared_aliases", &key)
+                }
+            }
+        }
+        let activity = match days {
+            None => "not_requested",
+            Some(_) if caps.alias_activity == Support::Unsupported => "unsupported",
+            Some(days) => {
+                let rows = provider.alias_activity().await.map_err(remote)?;
+                let cutoff = now.saturating_sub(u64::from(days) * 86400);
+                for (address, a) in &inventory.aliases {
+                    let row = rows
+                        .get(address)
+                        .filter(|row| row.enabled == a.enabled)
+                        .ok_or_else(|| remote("inventory changed during activity audit".into()))?;
+                    match row.last_activity {
+                        None => add("no_retained_activity", address),
+                        Some(t) if t < cutoff => {
+                            add("last_retained_activity_before_cutoff", address)
+                        }
+                        _ => (),
+                    }
+                }
+                "retained_events_only"
+            }
+        };
+        let counts: Map<_> = findings.iter().map(|(k, v)| (k.clone(), v.len())).collect();
+        accounts.insert(name.clone(),json!({"inventory":{"aliases":inventory.aliases.len(),"mailboxes":inventory.mailboxes.len(),"domains":inventory.domains.len()},"activity":activity,"activity_days":days,"counts":counts,"findings":findings}));
+    }
+    Ok(json!({"accounts":accounts}))
+}
+
+pub fn print(report: &Value, details: bool) {
+    for (name, r) in report["accounts"].as_object().unwrap() {
+        let i = &r["inventory"];
+        println!(
+            "{name}  {} aliases, {} domains, {} mailboxes",
+            i["aliases"], i["domains"], i["mailboxes"]
+        );
+        match r["activity"].as_str() {
+            Some("unsupported") => println!("  Activity unavailable"),
+            Some("retained_events_only") => println!(
+                "  Checking {} days. Older events may expire. Missing history leaves last use unknown.",
+                r["activity_days"]
+            ),
+            _ => (),
+        }
+        if r["findings"].as_object().unwrap().is_empty() {
+            println!("  No findings")
+        }
+        for (kind, rows) in r["findings"].as_object().unwrap() {
+            println!("  {:>5}  {}", r["counts"][kind], kind.replace('_', " "));
+            if details {
+                for row in rows.as_array().unwrap() {
+                    println!("         {}", row.as_str().unwrap().escape_debug())
+                }
+            }
+        }
+    }
+}

@@ -77,3 +77,9 @@ mailops unmanage hello@mail.example.org
 This releases the local ID offline. The alias, routing, TOML and journal stay intact. Remove its declaration too if you want MailOps to stop comparing it. Use a domain name in place of the address to manage or unmanage the domain independently of its aliases. Generate a fresh plan after ownership changes.
 
 Use `mailops aliases list`, `mailops domains list`, `mailops mailboxes list`, `mailops providers` or `mailops status` for inspection. Add `--json` for scripts. See docs/operations.md for configuration, GitOps, safety, DNS and recovery. See docs/development.md for architecture, tests, release and future directions.
+
+## Audit a provider account
+
+Run `mailops audit` for counts across all visible resources, including aliases outside the desired configuration. Use `--details` for addresses or `--json` for machine-readable findings. Keep detailed reports private. The audit reads provider inventory without touching ownership or the journal. Findings are advisory and exit successfully. Use `drift` for a CI gate.
+
+SimpleLogin uses bulk discovery. Add `--activity-days 7` for a separate paginated lookup. Missing history means last use is unknown. Events normally expire after 14 days. An empty explicit route may inherit defaults. Unknown verification includes providers that cannot report verification.

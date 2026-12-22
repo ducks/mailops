@@ -1233,3 +1233,24 @@ async fn bearer_errors_redact_response_and_reject_insecure_origins() {
 
 #[path = "providers/addyio.rs"]
 mod addyio;
+
+#[test]
+fn audit_uses_export_and_keeps_state_untouched() {
+    let mut script = bulk("other@mail.example.org,,false,personal@example.com\r\n");
+    script.extend(script.clone());
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    let o = run(&dir, &["audit", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let r = &v["accounts"]["simplelogin"];
+    assert_eq!(r["counts"]["disabled_aliases"], 1);
+    assert_eq!(r["counts"]["missing_descriptions"], 1);
+    assert_eq!(r["findings"]["missing_declared_aliases"][0], KEY);
+    assert_eq!(r["activity"], "not_requested");
+    let summary = run(&dir, &["audit"]);
+    assert!(summary.status.success());
+    assert!(!String::from_utf8_lossy(&summary.stdout).contains('@'));
+    assert!(!dir.path().join(".mailops").exists());
+    h.join().unwrap();
+}
