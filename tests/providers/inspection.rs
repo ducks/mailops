@@ -63,3 +63,27 @@ fn fastmail_preserves_mask_states_and_pins_origin() {
     );
     reject("fastmail", vec![session("https://untrusted.example.org/")]);
 }
+#[test]
+fn workspace_manages_no_directory_writes() {
+    let pages = |suspended: bool| {
+        vec![
+            get(
+                "GET /admin/directory/v1/users?customer=my_customer",
+                json!({"kind":"admin#directory#users","users":[{"id":"1","primaryEmail":"person@example.org","suspended":suspended,"aliases":["contact@example.org"],"nonEditableAliases":["hello@example.org"]}],"nextPageToken":"next"}),
+            ),
+            get(
+                "GET /admin/directory/v1/users?",
+                json!({"kind":"admin#directory#users","users":[{"id":"2","primaryEmail":"two@example.org","suspended":false}]}),
+            ),
+        ]
+    };
+    roundtrip(
+        "google-workspace",
+        pages(false),
+        pages(true),
+        "aliases.hello",
+    );
+    let mut repeated = pages(false);
+    repeated[1] = repeated[0].clone();
+    reject("google-workspace", repeated);
+}

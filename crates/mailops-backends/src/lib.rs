@@ -5,27 +5,29 @@ use mailops_provider::*;
 mod addyio;
 mod auth;
 mod cloudflare;
+mod directory;
 mod fastmail;
 pub mod http;
 mod stalwart;
+mod workspace;
 use mailops_simplelogin as simplelogin;
 
 macro_rules! backends {
-    ($($module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
+    ($($name:literal, $module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
         pub enum Backend { $($ty($module::$ty)),+ }
 
         pub fn providers() -> Map<Capabilities> {
-            Map::from([$((stringify!($module).into(), $module::CAPS)),+])
+            Map::from([$(($name.into(), $module::CAPS)),+])
         }
         pub fn defaults(kind: &str) -> Result<(&'static str,&'static str)> {
             match kind {
-                $(stringify!($module) => Ok(($key, $warning)),)+
+                $($name => Ok(($key, $warning)),)+
                 _ => Err("unsupported provider type".into()),
             }
         }
         pub fn resolve(a: &Account) -> Result<Capabilities> {
             match a.kind.as_str() {
-                $(stringify!($module) => {
+                $($name => {
                     $module::endpoint(a.base_url.as_deref())?;
                     Ok($module::CAPS)
                 },)+
@@ -36,7 +38,7 @@ macro_rules! backends {
             resolve(a)?;
             let key = auth::token(a)?;
             match a.kind.as_str() {
-                $(stringify!($module) => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
+                $($name => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
                 _ => Err("unsupported provider type".into()),
             }
         }
@@ -74,11 +76,12 @@ macro_rules! backends {
     }
 }
 backends! {
-    fastmail => Fastmail, "FASTMAIL_API_TOKEN", "Read-only Masked Email identities. Disabled addresses deliver to trash. Pending addresses can expire.";
-    addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
-    simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
-    cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
-    stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
+    "google-workspace", workspace => Workspace, "GOOGLE_WORKSPACE_ACCESS_TOKEN", "Read-only user aliases and directory status. Enabled means assigned. Group aliases and actual delivery are outside this inventory.";
+    "fastmail", fastmail => Fastmail, "FASTMAIL_API_TOKEN", "Read-only Masked Email identities. Disabled addresses deliver to trash. Pending addresses can expire.";
+    "addyio", addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
+    "simplelogin", simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
+    "cloudflare", cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
+    "stalwart", stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
 }
 
 const INSPECTION: Capabilities = Capabilities {
