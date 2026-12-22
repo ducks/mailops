@@ -2,6 +2,7 @@
 use mailops_core::Account;
 use mailops_provider::*;
 
+mod addyio;
 pub mod http;
 use mailops_simplelogin as simplelogin;
 
@@ -69,5 +70,6 @@ macro_rules! backends {
     }
 }
 backends! {
+    addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
     simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
 }

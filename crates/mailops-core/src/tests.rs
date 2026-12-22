@@ -14,6 +14,7 @@ fn caps(_: &Account) -> Result<Capabilities> {
         alias_create: Native,
         disabled_create: Unsupported,
         routing: Native,
+        combined_alias_update: true,
         description: Native,
         enabled: Native,
         domains: ExternalVerification,

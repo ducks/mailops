@@ -8,6 +8,8 @@ This is an initial Linux CLI. The automated suite uses synthetic accounts and HT
 
 For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
 
+For addy.io setup and limitations see docs/addyio.md.
+
 ## Install
 
 From this checkout, use a current stable Rust toolchain, linker and Make.

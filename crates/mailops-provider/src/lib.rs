@@ -17,6 +17,7 @@ pub struct Capabilities {
     pub alias_create: Support,
     pub disabled_create: Support,
     pub routing: Support,
+    pub combined_alias_update: bool,
     pub description: Support,
     pub enabled: Support,
     pub domains: Support,
