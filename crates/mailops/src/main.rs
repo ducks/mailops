@@ -1,6 +1,7 @@
 mod activity;
 mod apply;
 mod audit;
+mod completions;
 mod demo;
 mod dns;
 mod doctor;
@@ -49,6 +50,10 @@ enum Command {
     },
     /// Rehearse import, ownership, plan, apply and drift in memory.
     Demo,
+    /// Print a completion script for a shell.
+    Completions {
+        shell: completions::Target,
+    },
     Init,
     Validate,
     Providers,
@@ -511,6 +516,15 @@ async fn main() -> ExitCode {
         .with_max_level(tracing::Level::WARN)
         .init();
     let cli = Cli::parse();
+    if let Command::Completions { shell } = cli.command {
+        let script = completions::script(shell);
+        if cli.json {
+            println!("{}", json!({"script":script}))
+        } else {
+            print!("{script}")
+        }
+        return ExitCode::SUCCESS;
+    }
     match run(&cli).await {
         Ok(v) => {
             if cli.json {

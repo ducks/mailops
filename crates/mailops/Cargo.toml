@@ -13,6 +13,8 @@ include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/tests/**/*.rs", "/tests/i
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4.6"
+clap_complete_nushell = "4.6"
 httpdate = "1"
 mailops-core.workspace = true
 mailops-provider.workspace = true

@@ -1437,3 +1437,18 @@ fn state_backup_restores_offline_and_preserves_uncertainty() {
     assert_eq!(recovered["journal"], original["journal"]);
     assert_ne!(recovered["ownership_revision"], 42);
 }
+
+#[test]
+fn completions_are_offline_and_cover_all_shells() {
+    let dir = TempDir::new().unwrap();
+    for shell in ["bash", "zsh", "fish", "powershell", "nushell", "nu"] {
+        let o = run(&dir, &["completions", shell]);
+        assert!(o.status.success(), "{shell} {o:?}");
+        let script = String::from_utf8(o.stdout).unwrap();
+        assert!(
+            script.contains("mailops") && script.contains("doctor") && script.contains("restore"),
+            "{shell}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

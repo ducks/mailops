@@ -100,3 +100,9 @@ Run `mailops audit` for counts across all visible resources, including aliases o
 SimpleLogin uses bulk discovery. Add `--activity-days 7` for a separate paginated lookup. Missing history means last use is unknown. Events normally expire after 14 days. An empty explicit route may inherit defaults. Unknown verification includes providers that cannot report verification.
 
 For vulnerability reports, follow SECURITY.md. Keep live account details out of public issues.
+
+## Shell completion
+
+Run `mailops completions nushell | save -f mailops.nu` in Nushell. Then run `source mailops.nu` as a separate command. For persistent completion, keep the generated file beside config.nu and source it there. Regenerate after upgrades.
+
+For Bash, run `source <(mailops completions bash)`. For Zsh, write `mailops completions zsh` output to a file named _mailops on fpath before compinit. For Fish, run `mailops completions fish | source`. For PowerShell, save `mailops completions powershell` to mailops.ps1 and dot-source the reviewed file. Generation is offline and reads no configuration.
