@@ -6,6 +6,10 @@ MailOps compares a versioned TOML file with provider inventory and locally manag
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
+![Offline MailOps demo importing one synthetic alias, reviewing its route, verifying a simulated apply and detecting drift](docs/demo.gif)
+
+Try `mailops demo` without an account. A text walkthrough is available in [Try it offline](#try-it-offline).
+
 ## Provider maturity
 
 All adapters have offline fixture tests. Live evidence below describes specific checks performed on a real account. It does not establish that every endpoint, subscription or self-hosted version works. Treat fixture-only support as experimental. Review the first import against your dashboard.
