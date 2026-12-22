@@ -10,5 +10,7 @@ serde.workspace = true
 serde_json.workspace = true
 mailops-provider.workspace=true
 reqwest = { version = "0.12", default-features = false, features = ["json","rustls-tls"] }
-[dev-dependencies]
-tokio.workspace = true
+csv = "1"
+httpdate = "1"
+tracing = "0.1"
+tokio = { workspace = true, features = ["time"] }

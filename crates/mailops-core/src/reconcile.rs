@@ -14,7 +14,7 @@ pub async fn step(
     expected: &mut Snapshot,
 ) -> Result<(), StepError> {
     use StepError::*;
-    if provider.observe().await.map_err(BeforeWrite)? != *expected {
+    if provider.refresh(expected).await.map_err(BeforeWrite)? != *expected {
         return Err(BeforeWrite("concurrent provider change".into()));
     }
     let assigned = provider
@@ -36,7 +36,7 @@ pub async fn step(
             next.domains.insert(key, after.clone());
         }
     }
-    if provider.observe().await.map_err(Uncertain)? != next {
+    if provider.refresh(&next).await.map_err(Uncertain)? != next {
         return Err(Uncertain("unexpected post-write state".into()));
     }
     *expected = next;

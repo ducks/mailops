@@ -5,18 +5,9 @@ use storage::Entry;
 pub async fn apply(
     store: &mut Store,
     mut plan: mailops_core::Plan,
-    path: &std::path::Path,
-    yes: bool,
+    reviewed: &mailops_core::Plan,
 ) -> Outcome {
-    if !yes {
-        return Err(local("review the plan and pass --yes to approve"));
-    }
-    if store.state.journal.iter().any(|e| e.status == "uncertain") {
-        return Err(local("inspect journal and run recover before applying"));
-    }
-    let reviewed = serde_json::from_slice(&fs::read(path).map_err(local)?)
-        .map_err(|_| invalid("invalid saved plan".into()))?;
-    plan.current(&reviewed).map_err(invalid)?;
+    plan.current(reviewed).map_err(invalid)?;
     let mut clients = Map::new();
     for (name, a) in &plan.desired.providers {
         clients.insert(name.clone(), client(a).map_err(remote)?);

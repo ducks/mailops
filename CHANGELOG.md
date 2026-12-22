@@ -1,3 +1,23 @@
+# 20261221.0.6 — unreleased
+
+Use exact alias lookup for adoption and bulk review with managed ID verification on large accounts. Preserve full ID checks for existing saved plans.
+
+# 20261221.0.5 — unreleased
+
+Clarify activity retention and count aliases with and without retained events.
+
+# 20261221.0.4 — unreleased
+
+Add read-only alias inactivity inspection with separate results for aliases without recorded activity.
+
+# 20261221.0.3 — unreleased
+
+Use the SimpleLogin CSV export for import and drift, verify managed IDs independently and resume rate-limited reads once.
+
+# 20261221.0.2 — unreleased
+
+Accept both wrapped and bare SimpleLogin domain lists. Identify failing GET endpoints without printing provider data.
+
 # 20261221.0.1 — unreleased
 
 Test explicit approval, note-only updates and pagination conflicts.

@@ -1,3 +1,4 @@
+mod activity;
 mod apply;
 mod dns;
 mod storage;
@@ -70,7 +71,7 @@ enum Command {
     },
     Aliases {
         #[command(subcommand)]
-        command: List,
+        command: AliasCommand,
     },
     Mailboxes {
         #[command(subcommand)]
@@ -79,6 +80,17 @@ enum Command {
     Domains {
         #[command(subcommand)]
         command: List,
+    },
+}
+#[derive(Subcommand)]
+enum AliasCommand {
+    List {
+        /// Compare retained activity only. Older use may be unknown.
+        #[arg(long)]
+        least_recent: bool,
+        /// Number of results per group (default 1).
+        #[arg(long, requires = "least_recent")]
+        limit: Option<std::num::NonZeroUsize>,
     },
 }
 #[derive(Subcommand)]
@@ -99,10 +111,48 @@ fn client(a: &Account) -> Result<SimpleLogin> {
         &std::env::var(&a.api_key_env).map_err(|_| format!("set {}", a.api_key_env))?,
     )
 }
-async fn inspect(c: &Config) -> Result<Map<Snapshot>> {
+enum Inspection<'a> {
+    Full,
+    Drift,
+    Review(Option<&'a mailops_core::Plan>),
+}
+async fn inspect(
+    c: &Config,
+    managed: &mailops_core::Managed,
+    mode: Inspection<'_>,
+) -> Result<Map<Snapshot>> {
     let mut out = Map::new();
     for (name, a) in &c.providers {
-        out.insert(name.clone(), client(a)?.observe().await?);
+        let provider = client(a)?;
+        let ids = managed
+            .iter()
+            .filter(|(key, owner)| key.contains('@') && &owner.account == name)
+            .map(|(key, owner)| (key.clone(), owner.id.clone()))
+            .collect();
+        let snapshot = match mode {
+            Inspection::Full => provider.observe().await?,
+            Inspection::Drift => provider.discover(&ids).await?,
+            // Previously saved plans bind all provider IDs. Re-read those IDs
+            // in full. Only local state supplies IDs for targeted requests.
+            Inspection::Review(Some(plan))
+                if plan
+                    .observed
+                    .get(name)
+                    .is_some_and(|s| s.aliases.values().all(|a| !a.id.is_empty())) =>
+            {
+                provider.observe().await?
+            }
+            Inspection::Review(_) => {
+                let declared = c
+                    .domains
+                    .values()
+                    .filter(|d| &d.provider == name)
+                    .map(|d| d.aliases.len())
+                    .sum();
+                provider.review(&ids, declared).await?
+            }
+        };
+        out.insert(name.clone(), snapshot);
     }
     Ok(out)
 }
@@ -142,7 +192,7 @@ async fn run(cli: &Cli) -> Outcome {
         empty.validate(resolve).map_err(invalid)?;
         let s = client(&a)
             .map_err(remote)?
-            .observe()
+            .discover(&Map::new())
             .await
             .map_err(remote)?;
         let (c, warnings) =
@@ -165,6 +215,15 @@ async fn run(cli: &Cli) -> Outcome {
     let config =
         Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
     config.validate(resolve).map_err(invalid)?;
+    if let Command::Aliases {
+        command: AliasCommand::List {
+            least_recent: true,
+            limit,
+        },
+    } = &cli.command
+    {
+        return activity::lookup(&config, limit.map_or(1, |n| n.get())).await;
+    }
     if matches!(cli.command, Command::Validate) {
         return Ok(json!("configuration valid"));
     }
@@ -189,9 +248,14 @@ async fn run(cli: &Cli) -> Outcome {
             | Command::Adopt { .. }
     ) {
         let mut store = Store::open(&cli.config).map_err(local)?;
-        let snapshots = inspect(&config).await.map_err(remote)?;
         if let Command::Adopt { resource } = &cli.command {
-            let owner = mailops_core::adopt(&config, &snapshots, resource).map_err(invalid)?;
+            let name = mailops_core::adoption_account(&config, resource).map_err(invalid)?;
+            let id = client(&config.providers[name])
+                .map_err(remote)?
+                .lookup_id(resource)
+                .await
+                .map_err(remote)?;
+            let owner = mailops_core::owner(&config, resource, id).map_err(invalid)?;
             if store
                 .state
                 .managed
@@ -204,11 +268,33 @@ async fn run(cli: &Cli) -> Outcome {
             store.flush().map_err(local)?;
             return Ok(json!({"adopted":resource}));
         }
+        let reviewed = if let Command::Apply { plan, yes } = &cli.command {
+            if !yes {
+                return Err(local("review the plan and pass --yes to approve"));
+            }
+            if store.state.journal.iter().any(|e| e.status == "uncertain") {
+                return Err(local("inspect journal and run recover before applying"));
+            }
+            Some(
+                serde_json::from_slice(&fs::read(plan).map_err(local)?)
+                    .map_err(|_| invalid("invalid saved plan".into()))?,
+            )
+        } else {
+            None
+        };
+        let mode = if matches!(cli.command, Command::Drift) {
+            Inspection::Drift
+        } else {
+            Inspection::Review(reviewed.as_ref())
+        };
+        let snapshots = inspect(&config, &store.state.managed, mode)
+            .await
+            .map_err(remote)?;
         let mut p = mailops_core::plan(&config, &snapshots, &store.state.managed, resolve)
             .map_err(invalid)?;
         p.journal_revision = store.state.journal.len();
-        if let Command::Apply { plan, yes } = &cli.command {
-            return apply::apply(&mut store, p, plan, *yes).await;
+        if let Some(plan) = reviewed {
+            return apply::apply(&mut store, p, &plan).await;
         }
         if let Command::Recover {
             resource,
@@ -238,7 +324,9 @@ async fn run(cli: &Cli) -> Outcome {
         }
         return Ok(result);
     }
-    let snapshots = inspect(&config).await.map_err(remote)?;
+    let snapshots = inspect(&config, &Map::new(), Inspection::Full)
+        .await
+        .map_err(remote)?;
     let mut out = Map::new();
     for (account, s) in snapshots {
         out.insert(
@@ -284,8 +372,13 @@ fn human(value: &Value, indent: usize) {
             println!("! Uncertain write. Inspect status before recovery.")
         }
         println!(
-            "{} changes, 0 deletions, {} managed, {} unmanaged declarations",
+            "{} {}, 0 deletions, {} managed, {} unmanaged declarations",
             actions.len(),
+            if actions.len() == 1 {
+                "change"
+            } else {
+                "changes"
+            },
             value["managed"],
             value["unmanaged"].as_array().unwrap().len()
         );
@@ -324,7 +417,7 @@ async fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .with_target(false)
         .without_time()
-        .with_max_level(tracing::Level::ERROR)
+        .with_max_level(tracing::Level::WARN)
         .init();
     let cli = Cli::parse();
     match run(&cli).await {
@@ -332,7 +425,19 @@ async fn main() -> ExitCode {
             if cli.json {
                 println!("{v}")
             } else {
-                human(&v, 0)
+                if matches!(
+                    cli.command,
+                    Command::Aliases {
+                        command: AliasCommand::List {
+                            least_recent: true,
+                            ..
+                        }
+                    }
+                ) {
+                    activity::print(&v)
+                } else {
+                    human(&v, 0)
+                }
             }
             if matches!(cli.command, Command::Drift | Command::Dns { .. }) && v["drift"] == true {
                 ExitCode::from(4)

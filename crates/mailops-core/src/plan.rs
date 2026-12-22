@@ -62,23 +62,37 @@ impl Plan {
         }
     }
 }
-pub fn adopt(c: &Config, s: &Map<Snapshot>, key: &str) -> Result<Owner> {
+pub fn adoption_account<'a>(c: &'a Config, key: &str) -> Result<&'a str> {
     let (local, domain) = key
         .split_once('@')
         .map_or((None, key), |(l, d)| (Some(l), d));
     let z = c.domains.get(domain).ok_or("domain not declared")?;
-    let remote = s.get(&z.provider).ok_or("account missing")?;
-    let id = match local {
-        Some(l) if z.aliases.contains_key(l) => remote.aliases.get(key).map(|a| &a.id),
-        None => remote.domains.get(key).map(|d| &d.id),
-        _ => None,
+    if local.is_some_and(|l| !z.aliases.contains_key(l)) {
+        return Err("alias not declared".into());
     }
-    .ok_or("resource must be declared and present remotely")?;
+    Ok(&z.provider)
+}
+
+pub fn owner(c: &Config, key: &str, id: Option<String>) -> Result<Owner> {
+    let account = adoption_account(c, key)?;
     Ok(Owner {
-        account: z.provider.clone(),
-        settings: c.providers[&z.provider].clone(),
-        id: id.clone(),
+        account: account.to_owned(),
+        settings: c.providers[account].clone(),
+        id: id
+            .filter(|id| !id.is_empty())
+            .ok_or("resource must be declared and present remotely")?,
     })
+}
+
+pub fn adopt(c: &Config, s: &Map<Snapshot>, key: &str) -> Result<Owner> {
+    let account = adoption_account(c, key)?;
+    let remote = s.get(account).ok_or("account missing")?;
+    let id = if key.contains('@') {
+        remote.aliases.get(key).map(|a| a.id.clone())
+    } else {
+        remote.domains.get(key).map(|d| d.id.clone())
+    };
+    owner(c, key, id)
 }
 
 pub fn plan(

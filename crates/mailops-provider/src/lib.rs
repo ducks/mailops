@@ -13,6 +13,7 @@ pub enum Support {
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Capabilities {
+    pub alias_activity: Support,
     pub alias_create: Support,
     pub disabled_create: Support,
     pub routing: Support,
@@ -50,10 +51,49 @@ pub struct Mailbox {
     pub verified: bool,
 }
 
+/// Ephemeral inspection data in Unix seconds, excluded from reconciliation.
+#[derive(Debug, Clone, Copy)]
+pub struct AliasActivity {
+    pub enabled: bool,
+    pub created_at: u64,
+    pub last_activity: Option<u64>,
+}
+
 #[allow(async_fn_in_trait)]
 pub trait Provider {
     fn capabilities(&self) -> Capabilities;
+    async fn alias_activity(&self) -> Result<Map<AliasActivity>> {
+        Err("provider does not support alias activity".into())
+    }
+
+    /// Authoritative inventory with identifiers for planning and mutations.
     async fn observe(&self) -> Result<Snapshot>;
+
+    /// Resolve a declared resource for adoption without taking ownership.
+    async fn lookup_id(&self, resource: &str) -> Result<Option<String>> {
+        let snapshot = self.observe().await?;
+        Ok(if resource.contains('@') {
+            snapshot.aliases.get(resource).map(|a| a.id.clone())
+        } else {
+            snapshot.domains.get(resource).map(|d| d.id.clone())
+        })
+    }
+
+    /// Inventory for review. All managed IDs must be independently verified.
+    async fn review(&self, _managed: &Map<String>, _declared: usize) -> Result<Snapshot> {
+        self.observe().await
+    }
+
+    /// Repeat the observation with the same identity coverage as the reviewed plan.
+    async fn refresh(&self, _expected: &Snapshot) -> Result<Snapshot> {
+        self.observe().await
+    }
+
+    /// Inventory for import and drift. Unmanaged aliases may have
+    /// empty IDs. Verify managed identities against the provider independently.
+    async fn discover(&self, _managed_aliases: &Map<String>) -> Result<Snapshot> {
+        self.observe().await
+    }
 }
 
 /// One remote mutation. No generic retry is safe for this interface.

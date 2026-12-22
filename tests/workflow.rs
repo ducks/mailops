@@ -27,7 +27,11 @@ type Reply = (&'static str, u16, String);
 fn snapshot(alias: &str) -> Vec<Reply> {
     vec![
         ("GET /api/v2/mailboxes", 200, BOXES.into()),
-        ("GET /api/custom_domains", 200, DOMAINS.into()),
+        (
+            "GET /api/custom_domains",
+            200,
+            format!(r#"{{"custom_domains":{DOMAINS}}}"#),
+        ),
         (
             "GET /api/v2/aliases?page_id=0",
             200,
@@ -39,6 +43,39 @@ fn snapshot(alias: &str) -> Vec<Reply> {
             r#"{"aliases":[]}"#.into(),
         ),
     ]
+}
+fn adoption() -> Vec<Reply> {
+    vec![snapshot(ALIAS)[2].clone()]
+}
+fn adopt_then_observe(count: usize) -> Vec<Reply> {
+    let mut script = adoption();
+    for _ in 0..count {
+        script.extend(snapshot(ALIAS));
+    }
+    script
+}
+const CSV_HEADER: &str = "alias,note,enabled,mailboxes\r\n";
+fn bulk(rows: &str) -> Vec<Reply> {
+    let mut replies = snapshot(ALIAS);
+    replies.truncate(2);
+    replies.push((
+        "GET /api/export/aliases",
+        200,
+        format!("{CSV_HEADER}{rows}"),
+    ));
+    replies
+}
+fn bulk_one(alias: &str, managed: bool) -> Vec<Reply> {
+    let a: serde_json::Value = serde_json::from_str(alias).unwrap();
+    let mut replies = bulk(&format!(
+        "hello@mail.example.org,{},{},personal@example.com\r\n",
+        a["note"].as_str().unwrap(),
+        a["enabled"]
+    ));
+    if managed {
+        replies.extend(snapshot(alias).into_iter().skip(2))
+    }
+    replies
 }
 fn server(replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -66,7 +103,12 @@ fn server(replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<String>>) {
                 continue;
             }
             requests.push(request);
-            write!(stream,"HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nRetry-After: 42\r\n\r\n{data}",data.len()).unwrap();
+            let delay = if path.contains("page_id") || path.ends_with("toggle") {
+                1
+            } else {
+                120
+            };
+            write!(stream,"HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nRetry-After: {delay}\r\n\r\n{data}",data.len()).unwrap();
         }
         requests
     });
@@ -97,7 +139,7 @@ fn paginated_inspection() {
 }
 #[test]
 fn auth_rate_limit_and_redaction() {
-    for (code, needle) in [(401, "authentication"), (429, "42 seconds"), (500, "500")] {
+    for (code, needle) in [(401, "authentication"), (429, "120 seconds"), (500, "500")] {
         let (url, h) = server(vec![("GET /api/v2/mailboxes", code, SECRET.into())]);
         let o = run(&fixture(&url), &["aliases", "list", "--json"]);
         assert_eq!(o.status.code(), Some(3));
@@ -128,10 +170,10 @@ fn strict_validation() {
 }
 #[test]
 fn discovery_round_trip_and_ownership() {
-    let mut replies = snapshot(ALIAS);
-    for _ in 0..4 {
-        replies.extend(snapshot(ALIAS))
-    }
+    let mut replies = bulk_one(ALIAS, false);
+    replies.extend(snapshot(ALIAS));
+    replies.extend(bulk_one(ALIAS, false));
+    replies.extend(adopt_then_observe(1));
     let (url, h) = server(replies);
     let dir = TempDir::new().unwrap();
     let args = [
@@ -183,13 +225,15 @@ fn prepare_toggle(dir: &TempDir) {
 #[test]
 fn lost_toggle_response_is_reconciled_once_and_rerun_is_empty() {
     let off = ALIAS.replace("true", "false");
-    let mut script = snapshot(ALIAS).repeat_with_more(3);
+    let mut script = adopt_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         ("POST /api/aliases/3/toggle", 502, SECRET.into()),
         ("GET /api/aliases/3", 200, off.clone()),
     ]);
-    script.extend(snapshot(&off).repeat_with_more(3));
+    script.extend(snapshot(&off));
+    script.extend(bulk_one(&off, true));
+    script.extend(snapshot(&off).repeat_with_more(1));
     let (url, h) = server(script);
     let dir = fixture(&url);
     prepare_toggle(&dir);
@@ -219,7 +263,7 @@ impl ExtendScript for Vec<Reply> {
 }
 #[test]
 fn stale_plan_stops_before_write() {
-    let mut replies = snapshot(ALIAS).repeat_with_more(1);
+    let mut replies = adopt_then_observe(1);
     replies.extend(snapshot(&ALIAS.replace("General", "Changed")));
     let (url, h) = server(replies);
     let dir = fixture(&url);
@@ -231,13 +275,13 @@ fn stale_plan_stops_before_write() {
 }
 #[test]
 fn uncertain_toggle_requires_explicit_recovery() {
-    let mut script = snapshot(ALIAS).repeat_with_more(3);
+    let mut script = adopt_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         ("POST /api/aliases/3/toggle", 500, SECRET.into()),
         ("GET /api/aliases/3", 500, SECRET.into()),
     ]);
-    script.extend(snapshot(ALIAS).repeat_with_more(2));
+    script.extend(snapshot(ALIAS).repeat_with_more(1));
     let (url, h) = server(script);
     let dir = fixture(&url);
     prepare_toggle(&dir);
@@ -261,11 +305,10 @@ fn update_routes_and_note_only() {
         "}]",
         r#"},{"id":2,"email":"backup@example.net","verified":true}]"#,
     );
-    let before = snapshot(ALIAS);
     let changed = ALIAS
         .replace("General", "Updated")
         .replace("}]", r#"},{"id":2,"email":"backup@example.net"}]"#);
-    let mut replies = before.repeat_with_more(3);
+    let mut replies = adopt_then_observe(3);
     replies.push(("PATCH /api/aliases/3", 200, "{}".into()));
     replies.extend(snapshot(&changed));
     for (path, _, body) in &mut replies {
@@ -309,7 +352,8 @@ fn create_uses_exact_signed_suffix_and_persists_ownership() {
     replies.extend(empty);
     replies.push(options);
     replies.push(("POST /api/v3/alias/custom/new", 201, ALIAS.into()));
-    replies.extend(snapshot(ALIAS).repeat_with_more(1));
+    replies.extend(snapshot(ALIAS));
+    replies.extend(bulk_one(ALIAS, true));
     let (url, h) = server(replies);
     let dir = fixture(&url);
     assert!(run(&dir, &["plan", "--out", "new.plan"]).status.success());
@@ -332,7 +376,7 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
     };
     let signal = TempDir::new().unwrap();
     let marker = signal.path().join("request");
-    let mut script = snapshot(ALIAS).repeat_with_more(3);
+    let mut script = adopt_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         (
@@ -341,7 +385,6 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
             marker.display().to_string(),
         ),
     ]);
-    script.extend(snapshot(ALIAS));
     let (url, h) = server(script);
     let dir = fixture(&url);
     prepare_toggle(&dir);
@@ -404,9 +447,11 @@ fn dns_diff_flags_unexpected_mx_without_touching_real_dns() {
 
 #[test]
 fn description_edit_sends_only_note_and_converges() {
-    let mut replies = snapshot(ALIAS).repeat_with_more(4);
+    let mut replies = adopt_then_observe(3);
     replies.push(("PATCH /api/aliases/3", 200, "{}".into()));
-    replies.extend(snapshot(&ALIAS.replace("General", "New")).repeat_with_more(1));
+    let updated = ALIAS.replace("General", "New");
+    replies.extend(snapshot(&updated));
+    replies.extend(bulk_one(&updated, true));
     let (url, h) = server(replies);
     let dir = fixture(&url);
     assert!(run(&dir, &["adopt", KEY]).status.success());
@@ -435,16 +480,578 @@ fn description_edit_sends_only_note_and_converges() {
 }
 
 #[test]
-fn changing_page_order_with_duplicate_alias_aborts_import() {
+fn changing_page_order_with_duplicate_alias_aborts_plan() {
     let mut pages = snapshot(ALIAS);
     pages[3].2 = pages[2].2.clone();
     let (url, h) = server(pages);
+    let dir = fixture(&url);
+    let o = run(&dir, &["plan", "--out", "invalid.plan"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(!dir.path().join("invalid.plan").exists());
+    h.join().unwrap();
+}
+
+#[test]
+fn domain_inventory_accepts_documented_array_and_empty_envelope() {
+    for (body, expected) in [(DOMAINS, 1), (r#"{"custom_domains":[]}"#, 0)] {
+        let mut replies = snapshot(ALIAS);
+        replies[1].2 = body.into();
+        let (url, h) = server(replies);
+        let o = run(&fixture(&url), &["domains", "list", "--json"]);
+        assert!(o.status.success(), "{o:?}");
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(v["simplelogin"].as_object().unwrap().len(), expected);
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn malformed_domain_inventory_identifies_endpoint_and_redacts_values() {
+    for body in [
+        r#"{"custom_domains":"mock-secret"}"#,
+        r#"{"wrong":[]}"#,
+        "<html>private@example.org</html>",
+    ] {
+        let (url, h) = server(vec![
+            ("GET /api/v2/mailboxes", 200, BOXES.into()),
+            ("GET /api/custom_domains", 200, body.into()),
+        ]);
+        let dir = TempDir::new().unwrap();
+        let o = run(
+            &dir,
+            &[
+                "import",
+                "--provider",
+                "simplelogin",
+                "--base-url",
+                &url,
+                "--json",
+            ],
+        );
+        assert_eq!(o.status.code(), Some(3));
+        assert!(String::from_utf8_lossy(&o.stdout).contains("GET /api/custom_domains (HTTP 200)"));
+        assert!(!dir.path().join("mailops.toml").exists());
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn bulk_plan_for_497_aliases_and_paginated_listing_resumes_one_page() {
+    let mut rows = String::new();
+    let mut aliases = vec![];
+    for i in 0..497 {
+        rows.push_str(&format!(
+            "alias{i}@mail.example.org,General inquiries,True,personal@example.com\r\n"
+        ));
+        let mut a: serde_json::Value = serde_json::from_str(ALIAS).unwrap();
+        a["id"] = serde_json::json!(i + 1);
+        a["email"] = serde_json::json!(format!("alias{i}@mail.example.org"));
+        aliases.push(a);
+    }
+    let mut script = bulk(&rows);
+    script.extend(bulk(&rows));
+    script.extend(bulk(&rows));
+    script.extend(snapshot(ALIAS).into_iter().take(2));
+    // A second request for any earlier page would fail the scripted sequence.
+    for (index, group) in aliases.chunks(20).enumerate() {
+        if index == 24 {
+            script.push(("GET /api/v2/aliases?page_id=24 ", 429, SECRET.into()))
+        }
+        script.push((
+            "GET /api/v2/aliases?page_id=",
+            200,
+            serde_json::json!({"aliases":group}).to_string(),
+        ));
+    }
+    script.push((
+        "GET /api/v2/aliases?page_id=25 ",
+        200,
+        r#"{"aliases":[]}"#.into(),
+    ));
+    let (url, h) = server(script);
+    let dir = TempDir::new().unwrap();
+    let o = run(
+        &dir,
+        &[
+            "import",
+            "--provider",
+            "simplelogin",
+            "--base-url",
+            &url,
+            "--json",
+        ],
+    );
+    let result: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(result["imported_aliases"], 497, "{o:?}");
+    assert!(run(&dir, &["drift"]).status.success());
+    let o = run(&dir, &["plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let result: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(result["drift"], false);
+    let o = run(&dir, &["aliases", "list", "--json"]);
+    assert!(o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("429"));
+    let requests = h.join().unwrap();
+    assert_eq!(requests.len(), 38);
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.starts_with("GET /api/v2/aliases?page_id=24 "))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn csv_notes_destinations_and_disabled_status_round_trip() {
+    let mut script = bulk(
+        "hello@mail.example.org,\"A, \"\"quote\"\"\nand line\",False,personal@example.com backup@example.net\r\n",
+    );
+    script[0].2 = BOXES.replace(
+        "}]",
+        r#"},{"id":2,"email":"backup@example.net","verified":true}]"#,
+    );
+    let (url, h) = server(script);
     let dir = TempDir::new().unwrap();
     let o = run(
         &dir,
         &["import", "--provider", "simplelogin", "--base-url", &url],
     );
+    assert!(o.status.success(), "{o:?}");
+    let raw = std::fs::read_to_string(dir.path().join("mailops.toml")).unwrap();
+    let config = mailops_core::Config::parse(&raw).unwrap();
+    let r = &config.domains["mail.example.org"].aliases["hello"];
+    assert_eq!(r.description.as_deref(), Some("A, \"quote\"\nand line"));
+    assert!(!r.enabled);
+    assert_eq!(r.mailboxes, ["box_2", "box_1"]);
+    h.join().unwrap();
+}
+
+#[test]
+fn invalid_export_never_overwrites_or_leaks() {
+    for rows in [
+        "hello@mail.example.org,mock-secret,unknown,personal@example.com\n",
+        "hello@mail.example.org,,True,private@example.org\n",
+        "x@example.org,,True,personal@example.com\nx@example.org,,False,personal@example.com\n",
+    ] {
+        let (url, h) = server(bulk(rows));
+        let dir = TempDir::new().unwrap();
+        let o = run(
+            &dir,
+            &["import", "--provider", "simplelogin", "--base-url", &url],
+        );
+        assert_eq!(o.status.code(), Some(3));
+        assert!(!dir.path().join("mailops.toml").exists());
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn drift_cross_checks_managed_alias_with_direct_get() {
+    let mut rows =
+        "hello@mail.example.org,General inquiries,True,personal@example.com\n".to_string();
+    for i in 0..20 {
+        rows.push_str(&format!(
+            "u{i}@mail.example.org,,True,personal@example.com\n"
+        ))
+    }
+    let mut script = adoption();
+    script.extend(bulk(&rows));
+    script.push((
+        "GET /api/aliases/3 ",
+        200,
+        ALIAS.replace("General", "Changed"),
+    ));
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    assert!(run(&dir, &["adopt", KEY]).status.success());
+    let o = run(&dir, &["drift", "--json"]);
+    assert_eq!(o.status.code(), Some(4), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("Changed inquiries"));
+    h.join().unwrap();
+}
+
+#[test]
+fn read_retries_are_bounded() {
+    let mut script = snapshot(ALIAS);
+    script[2] = ("GET /api/v2/aliases?page_id=0", 429, SECRET.into());
+    script[3] = script[2].clone();
+    let (url, h) = server(script);
+    let o = run(&fixture(&url), &["plan"]);
     assert_eq!(o.status.code(), Some(3));
-    assert!(!dir.path().join("mailops.toml").exists());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("retry after 1 seconds"));
+    assert_eq!(h.join().unwrap().len(), 4);
+}
+
+#[test]
+fn rate_limited_toggle_is_read_back_but_never_replayed() {
+    let mut script = adopt_then_observe(3);
+    script.extend([
+        ("GET /api/aliases/3 ", 200, ALIAS.into()),
+        ("POST /api/aliases/3/toggle", 429, SECRET.into()),
+        ("GET /api/aliases/3 ", 200, ALIAS.into()),
+    ]);
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    prepare_toggle(&dir);
+    let o = run(&dir, &["apply", "review.plan", "--yes"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("429"));
+    assert_eq!(
+        h.join()
+            .unwrap()
+            .iter()
+            .filter(|r| r.starts_with("POST"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn missing_export_endpoint_falls_back_to_paginated_inventory() {
+    let mut script = snapshot(ALIAS);
+    script.insert(2, ("GET /api/export/aliases", 404, SECRET.into()));
+    let (url, h) = server(script);
+    let dir = TempDir::new().unwrap();
+    let o = run(
+        &dir,
+        &["import", "--provider", "simplelogin", "--base-url", &url],
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(
+        std::fs::read_to_string(dir.path().join("mailops.toml"))
+            .unwrap()
+            .contains("General inquiries")
+    );
+    h.join().unwrap();
+}
+
+#[test]
+fn identical_address_with_replaced_id_is_still_drift() {
+    let mut rows =
+        "hello@mail.example.org,General inquiries,True,personal@example.com\n".to_string();
+    for i in 0..20 {
+        rows.push_str(&format!(
+            "u{i}@mail.example.org,,True,personal@example.com\n"
+        ))
+    }
+    let mut script = adoption();
+    script.extend(bulk(&rows));
+    script.push(("GET /api/aliases/3 ", 400, SECRET.into()));
+    script.extend(
+        snapshot(&ALIAS.replace("\"id\":3", "\"id\":4"))
+            .into_iter()
+            .skip(2),
+    );
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    assert!(run(&dir, &["adopt", KEY]).status.success());
+    let o = run(&dir, &["drift", "--json"]);
+    assert_eq!(o.status.code(), Some(4), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("ID changed"));
+    h.join().unwrap();
+}
+
+#[test]
+fn least_recent_ranks_497_declared_aliases_without_collecting_contacts() {
+    let mut rows = Vec::new();
+    let mut declarations = String::new();
+    for i in 0..497 {
+        let local = format!("alias{i:03}");
+        declarations.push_str(&format!("\n[domains.\"mail.example.org\".aliases.{local}]\nenabled = true\nmailboxes = [\"personal\"]\n"));
+        let event = if i % 2 == 0 {
+            serde_json::Value::Null
+        } else {
+            serde_json::json!({"timestamp":2000-i,"contact":{"email":"private@example.org"}})
+        };
+        rows.push(serde_json::json!({"id":i+1,"email":format!("{local}@mail.example.org"),"enabled":i!=496,"creation_timestamp":1000-i,"latest_activity":event,"note":SECRET}));
+    }
+    // A catch-all alias outside TOML is older than every declared alias.
+    rows.push(serde_json::json!({"id":498,"email":"dynamic@mail.example.org","enabled":true,"creation_timestamp":1,"latest_activity":null}));
+    let mut replies: Vec<Reply> = rows
+        .chunks(20)
+        .map(|page| {
+            (
+                "GET /api/v2/aliases?page_id=",
+                200,
+                serde_json::json!({"aliases":page}).to_string(),
+            )
+        })
+        .collect();
+    replies.push((
+        "GET /api/v2/aliases?page_id=25 ",
+        200,
+        r#"{"aliases":[]}"#.into(),
+    ));
+    let (url, h) = server(replies);
+    let dir = fixture(&url);
+    let path = dir.path().join("mailops.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    let raw = format!(
+        "{}{declarations}",
+        config
+            .split(".aliases.hello]")
+            .next()
+            .unwrap()
+            .rsplit_once('[')
+            .unwrap()
+            .0
+    );
+    std::fs::write(&path, &raw).unwrap();
+    let out = run(
+        &dir,
+        &[
+            "aliases",
+            "list",
+            "--least-recent",
+            "--limit",
+            "2",
+            "--json",
+        ],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["checked"], 497);
+    assert_eq!(result["with_retained_activity"], 248);
+    assert_eq!(result["without_retained_activity"], 249);
+    assert_eq!(result["activity_scope"], "retained_events_only");
+    assert_eq!(
+        result["no_recorded_activity"][0]["last_activity"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        result["least_recent"][0]["address"],
+        "alias495@mail.example.org"
+    );
+    assert_eq!(result["least_recent"][1]["last_activity"], 1507);
+    assert_eq!(
+        result["no_recorded_activity"][0]["address"],
+        "alias496@mail.example.org"
+    );
+    assert_eq!(result["no_recorded_activity"][0]["enabled"], false);
+    assert_eq!(result["no_recorded_activity"].as_array().unwrap().len(), 2);
+    assert_eq!(result["least_recent"].as_array().unwrap().len(), 2);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
+    assert!(!dir.path().join(".mailops").exists());
+    assert_eq!(h.join().unwrap().len(), 26);
+}
+
+#[test]
+fn least_recent_displays_utc_and_distinguishes_null_from_missing() {
+    for event in [Some("null"), Some(r#"{"timestamp":86400}"#), None] {
+        let mut a = serde_json::json!({"id":3,"email":KEY,"enabled":false,"creation_timestamp":1});
+        if let Some(value) = event {
+            a["latest_activity"] = serde_json::from_str(value).unwrap()
+        }
+        let replies = snapshot(&a.to_string())
+            .into_iter()
+            .skip(2)
+            .take(if event.is_some() { 2 } else { 1 })
+            .collect();
+        let (url, h) = server(replies);
+        let out = run(&fixture(&url), &["aliases", "list", "--least-recent"]);
+        if let Some(value) = event {
+            assert!(out.status.success(), "{out:?}");
+            let text = String::from_utf8(out.stdout).unwrap();
+            assert!(text.contains("disabled"));
+            assert!(text.contains("14 days"));
+            assert_eq!(text.contains("last use unknown"), value == "null");
+            assert!(text.contains(if value == "null" {
+                "created Thu, 01 Jan 1970 00:00:01 GMT"
+            } else {
+                "last activity Fri, 02 Jan 1970 00:00:00 GMT"
+            }));
+        } else {
+            assert_eq!(out.status.code(), Some(3));
+        }
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn least_recent_refuses_partial_results_and_duplicate_pages() {
+    let row = serde_json::json!({"id":3,"email":KEY,"enabled":true,"creation_timestamp":10,"latest_activity":null});
+    for duplicate in [false, true] {
+        let mut pages = snapshot(&row.to_string());
+        if duplicate {
+            pages[3].2 = pages[2].2.clone()
+        } else {
+            pages[2].2 = pages[2].2.replace(KEY, "other@mail.example.org")
+        }
+        let (url, h) = server(pages.into_iter().skip(2).collect());
+        let out = run(
+            &fixture(&url),
+            &["aliases", "list", "--least-recent", "--json"],
+        );
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains(KEY));
+        h.join().unwrap();
+    }
+}
+
+fn large_account() -> String {
+    let mut rows =
+        "hello@mail.example.org,General inquiries,True,personal@example.com\r\n".to_string();
+    for n in 0..496 {
+        rows.push_str(&format!(
+            "alias{n}@mail.example.org,,True,personal@example.com\r\n"
+        ));
+    }
+    rows
+}
+
+fn reviewed_inventory(rows: &str, target: &str) -> Vec<Reply> {
+    let mut reads = bulk(rows);
+    reads.push(("GET /api/aliases/3 ", 200, target.into()));
+    reads
+}
+
+fn import_and_edit(url: &str) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let result = run(
+        &dir,
+        &["import", "--provider", "simplelogin", "--base-url", url],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert!(run(&dir, &["adopt", KEY]).status.success());
+    let path = dir.path().join("mailops.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, text.replace("General inquiries", "Updated inquiries")).unwrap();
+    let o = run(&dir, &["plan", "--out", "large.plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let p: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(p["changes"], 1);
+    assert_eq!(p["actions"][0]["before"]["id"], "3");
+    assert_eq!(p["conflicts"], serde_json::json!([]));
+    dir
+}
+
+#[test]
+fn single_note_edit_on_497_aliases_uses_one_search_and_no_full_scans() {
+    let rows = large_account();
+    let mut script = bulk(&rows);
+    let other = ALIAS
+        .replace(KEY, "another@mail.example.org")
+        .replace("\"id\":3", "\"id\":20")
+        .replace("General inquiries", KEY);
+    script.push(snapshot(&format!("{other},{ALIAS}"))[2].clone());
+    for _ in 0..3 {
+        script.extend(reviewed_inventory(&rows, ALIAS))
+    }
+    script.push(("PATCH /api/aliases/3 ", 200, "{}".into()));
+    let updated = reviewed_inventory(
+        &rows.replace("General", "Updated"),
+        &ALIAS.replace("General", "Updated"),
+    );
+    script.extend(updated.clone());
+    script.extend(updated);
+    let (url, h) = server(script);
+    let dir = import_and_edit(&url);
+    let o = run(&dir, &["apply", "large.plan", "--yes"]);
+    assert!(o.status.success(), "{o:?}");
+    let o = run(&dir, &["plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap()["changes"],
+        0
+    );
+    let requests = h.join().unwrap();
+    assert_eq!(requests.len(), 25);
+    let searches: Vec<_> = requests
+        .iter()
+        .filter(|r| r.starts_with("GET /api/v2/aliases?"))
+        .collect();
+    assert_eq!(searches.len(), 1);
+    assert!(searches[0].contains(r#"{"query":"hello@mail.example.org"}"#));
+    assert_eq!(
+        requests.iter().filter(|r| r.starts_with("PATCH ")).count(),
+        1
+    );
+}
+
+#[test]
+fn bulk_review_rejects_unmanaged_change_or_replaced_managed_id() {
+    for replaced in [false, true] {
+        let rows = large_account();
+        let mut script = bulk(&rows);
+        script.extend(adoption());
+        script.extend(reviewed_inventory(&rows, ALIAS));
+        if replaced {
+            script.extend(bulk(&rows));
+            script.push(("GET /api/aliases/3 ", 400, SECRET.into()));
+            script.extend(
+                snapshot(&ALIAS.replace("\"id\":3", "\"id\":7"))
+                    .into_iter()
+                    .skip(2),
+            );
+        } else {
+            script.extend(reviewed_inventory(
+                &rows.replace(
+                    "alias99@mail.example.org,,True",
+                    "alias99@mail.example.org,,False",
+                ),
+                ALIAS,
+            ));
+        }
+        let (url, h) = server(script);
+        let dir = import_and_edit(&url);
+        let o = run(&dir, &["apply", "large.plan", "--yes"]);
+        assert_eq!(o.status.code(), Some(2), "{o:?}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("stale plan"));
+        assert!(h.join().unwrap().iter().all(|r| r.starts_with("GET ")));
+    }
+}
+
+#[test]
+fn saved_full_inventory_still_verifies_every_id() {
+    let mut rows = String::new();
+    let mut aliases = vec![];
+    for i in 0..21 {
+        rows.push_str(&format!(
+            "alias{i}@mail.example.org,General inquiries,True,personal@example.com\r\n"
+        ));
+        let mut a: serde_json::Value = serde_json::from_str(ALIAS).unwrap();
+        a["id"] = serde_json::json!(i + 1);
+        a["email"] = serde_json::json!(format!("alias{i}@mail.example.org"));
+        aliases.push(a);
+    }
+    let mut script = bulk(&rows);
+    for pass in 0..3 {
+        script.extend(snapshot(ALIAS).into_iter().take(2));
+        if pass == 0 {
+            script.push(("GET /api/export/aliases", 404, String::new()));
+        }
+        if pass == 2 {
+            aliases[20]["id"] = serde_json::json!(120);
+        }
+        for group in aliases.chunks(20) {
+            script.push((
+                "GET /api/v2/aliases?page_id=",
+                200,
+                serde_json::json!({"aliases":group}).to_string(),
+            ));
+        }
+        script.push((
+            "GET /api/v2/aliases?page_id=2 ",
+            200,
+            r#"{"aliases":[]}"#.into(),
+        ));
+    }
+    let (url, h) = server(script);
+    let dir = TempDir::new().unwrap();
+    assert!(
+        run(
+            &dir,
+            &["import", "--provider", "simplelogin", "--base-url", &url]
+        )
+        .status
+        .success()
+    );
+    assert!(run(&dir, &["plan", "--out", "full.plan"]).status.success());
+    let args = ["apply", "full.plan", "--yes"];
+    assert!(run(&dir, &args).status.success());
+    let stale = run(&dir, &args);
+    assert_eq!(stale.status.code(), Some(2), "{stale:?}");
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("stale plan"));
     h.join().unwrap();
 }

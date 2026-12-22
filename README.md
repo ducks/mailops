@@ -34,7 +34,13 @@ mailops validate
 mailops plan
 ```
 
+Import reads aliases in one CSV export when available. Run `mailops drift` for a quick read-only comparison. For large inventories with a few managed aliases, plans use the export plus direct checks of managed IDs.
+
 Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` instead of import to start with an empty inventory declaration.
+
+## Check recent alias activity
+
+Run `mailops aliases list --least-recent` to compare retained events. SimpleLogin normally clears events after 14 days, so the longest-unused alias may be unknown. Add `--limit 5` for five per group or `--json` for scripts. This lookup is read-only.
 
 ## Change one alias
 
