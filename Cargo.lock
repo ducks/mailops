@@ -603,7 +603,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "mailops-cli"
-version = "20261221.0.6"
+version = "20261221.0.7"
 dependencies = [
  "clap",
  "httpdate",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "mailops-core"
-version = "20261221.0.6"
+version = "20261221.0.7"
 dependencies = [
  "mailops-provider",
  "serde",
@@ -630,14 +630,14 @@ dependencies = [
 
 [[package]]
 name = "mailops-provider"
-version = "20261221.0.6"
+version = "20261221.0.7"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mailops-simplelogin"
-version = "20261221.0.6"
+version = "20261221.0.7"
 dependencies = [
  "csv",
  "httpdate",

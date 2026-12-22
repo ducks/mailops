@@ -2,7 +2,7 @@
 
 **Email as Code.** GitOps for your inbox.
 
-MailOps compares a versioned TOML file with provider inventory and locally adopted IDs. Review changes before applying them. SimpleLogin is the first backend. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
+MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. SimpleLogin is the first backend. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
@@ -44,10 +44,10 @@ Run `mailops aliases list --least-recent` to compare retained events. SimpleLogi
 
 ## Change one alias
 
-Substitute a real imported address. Adopt binds the remote ID locally without editing the provider.
+Substitute a real imported address. The manage command checks that the address exists and records its provider ID locally.
 
 ```sh
-mailops adopt hello@mail.example.org
+mailops manage hello@mail.example.org
 # Edit the alias description, enabled flag or mailbox references in mailops.toml.
 mailops validate
 mailops plan --out reviewed.plan
@@ -58,5 +58,13 @@ mailops plan
 ```
 
 After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. No deletion command exists. Use enabled = false to stop forwarding.
+
+## Stop managing a resource
+
+```sh
+mailops unmanage hello@mail.example.org
+```
+
+This releases the local ID offline. The alias, routing, TOML and journal stay intact. Remove its declaration too if you want MailOps to stop comparing it. Use a domain name in place of the address to manage or unmanage the domain independently of its aliases. Generate a fresh plan after ownership changes.
 
 Use `mailops aliases list`, `mailops domains list`, `mailops mailboxes list`, `mailops providers` or `mailops status` for inspection. Add `--json` for scripts. See docs/operations.md for configuration, GitOps, safety, DNS and recovery. See docs/development.md for architecture, tests, release and future directions.

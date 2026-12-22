@@ -1,4 +1,4 @@
-use mailops_core::Managed;
+use mailops_core::{Managed, Owner};
 use mailops_provider::Action;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,6 +28,8 @@ pub fn save(path: &Path, data: &[u8], replace: bool) -> Io<()> {
 #[derive(Serialize, Deserialize, Default)]
 pub struct State {
     pub managed: Managed,
+    #[serde(default)]
+    pub ownership_revision: u64,
     pub journal: Vec<Entry>,
 }
 #[derive(Serialize, Deserialize)]
@@ -81,6 +83,50 @@ impl Store {
             _lock: lock,
         })
     }
+    pub fn check_ownership_change(&self, resource: &str) -> Io<()> {
+        if self
+            .state
+            .journal
+            .iter()
+            .any(|entry| entry.action.resource == resource && entry.status == "uncertain")
+        {
+            return Err(io::Error::other(
+                "inspect status and recover this resource before changing ownership",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn manage(&mut self, resource: &str, owner: Owner) -> Io<bool> {
+        if let Some(old) = self.state.managed.get(resource) {
+            if old == &owner {
+                return Ok(false);
+            }
+            return Err(io::Error::other(
+                "existing ownership differs; inspect state before releasing it",
+            ));
+        }
+        self.state.managed.insert(resource.to_owned(), owner);
+        self.save_ownership()
+    }
+
+    pub fn unmanage(&mut self, resource: &str) -> Io<bool> {
+        if self.state.managed.remove(resource).is_none() {
+            return Ok(false);
+        }
+        self.save_ownership()
+    }
+
+    fn save_ownership(&mut self) -> Io<bool> {
+        self.state.ownership_revision = self
+            .state
+            .ownership_revision
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("ownership revision overflow"))?;
+        self.flush()?;
+        Ok(true)
+    }
+
     pub fn flush(&self) -> Io<()> {
         save(&self.path, &serde_json::to_vec_pretty(&self.state)?, true)
     }

@@ -47,8 +47,8 @@ pub async fn apply(
             )));
         }
         if matches!(a.change, Change::Create { .. }) {
-            let owner =
-                mailops_core::adopt(&plan.desired, &plan.observed, &a.resource).map_err(invalid)?;
+            let owner = mailops_core::observed_owner(&plan.desired, &plan.observed, &a.resource)
+                .map_err(invalid)?;
             store.state.managed.insert(a.resource.clone(), owner);
         }
         store.state.journal[entry].status = "completed".into();

@@ -12,6 +12,8 @@ pub type Managed = Map<Owner>;
 pub struct Plan {
     pub version: u32,
     pub journal_revision: usize,
+    #[serde(default)]
+    pub ownership_revision: u64,
     pub desired: Config,
     pub observed: Map<Snapshot>,
     pub managed: Managed,
@@ -62,7 +64,7 @@ impl Plan {
         }
     }
 }
-pub fn adoption_account<'a>(c: &'a Config, key: &str) -> Result<&'a str> {
+pub fn resource_account<'a>(c: &'a Config, key: &str) -> Result<&'a str> {
     let (local, domain) = key
         .split_once('@')
         .map_or((None, key), |(l, d)| (Some(l), d));
@@ -74,7 +76,7 @@ pub fn adoption_account<'a>(c: &'a Config, key: &str) -> Result<&'a str> {
 }
 
 pub fn owner(c: &Config, key: &str, id: Option<String>) -> Result<Owner> {
-    let account = adoption_account(c, key)?;
+    let account = resource_account(c, key)?;
     Ok(Owner {
         account: account.to_owned(),
         settings: c.providers[account].clone(),
@@ -84,8 +86,8 @@ pub fn owner(c: &Config, key: &str, id: Option<String>) -> Result<Owner> {
     })
 }
 
-pub fn adopt(c: &Config, s: &Map<Snapshot>, key: &str) -> Result<Owner> {
-    let account = adoption_account(c, key)?;
+pub fn observed_owner(c: &Config, s: &Map<Snapshot>, key: &str) -> Result<Owner> {
+    let account = resource_account(c, key)?;
     let remote = s.get(account).ok_or("account missing")?;
     let id = if key.contains('@') {
         remote.aliases.get(key).map(|a| a.id.clone())
@@ -105,6 +107,7 @@ pub fn plan(
     let mut p = Plan {
         version: 1,
         journal_revision: 0,
+        ownership_revision: 0,
         desired: c.clone(),
         observed: observed.clone(),
         managed: managed.clone(),
@@ -142,7 +145,10 @@ pub fn plan(
             }
             if &after != before {
                 if !owned {
-                    p.conflict(d, "adopt domain before changing routing")
+                    p.conflict(
+                        d,
+                        "run mailops manage for this domain before changing routing",
+                    )
                 } else if !before.verified
                     || !verified(&after.mailboxes)
                     || after.catch_all && z.default_mailbox.is_none()
@@ -209,7 +215,7 @@ pub fn plan(
                 continue;
             }
             if !owned {
-                p.conflict(&key, "adopt alias before editing");
+                p.conflict(&key, "run mailops manage for this alias before editing");
                 continue;
             }
             if (old.mailboxes != target.mailboxes || !old.enabled && target.enabled)
@@ -258,7 +264,7 @@ pub fn plan(
         }
     }
     for key in managed.keys() {
-        if adopt(c, observed, key).is_err()
+        if observed_owner(c, observed, key).is_err()
             && !p
                 .conflicts
                 .iter()

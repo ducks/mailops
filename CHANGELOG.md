@@ -1,3 +1,7 @@
+# 20261221.0.7 — unreleased
+
+Rename adopt to manage and keep adopt as a hidden CLI alias. Add offline unmanage for individual aliases and domains. Invalidate saved plans on ownership changes and preserve existing state and journal history.
+
 # 20261221.0.6 — unreleased
 
 Use exact alias lookup for adoption and bulk review with managed ID verification on large accounts. Preserve full ID checks for existing saved plans.
