@@ -24,7 +24,7 @@ All adapters have offline fixture tests. Live evidence below describes specific 
 
 Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. Read-only differences block apply.
 
-For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
+See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offline walkthrough and a map of the code.
 
 ## Install
 
