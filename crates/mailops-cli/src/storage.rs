@@ -1,0 +1,87 @@
+use mailops_core::Managed;
+use mailops_provider::Action;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
+type Io<T> = io::Result<T>;
+pub fn save(path: &Path, data: &[u8], replace: bool) -> Io<()> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o600))?;
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    if replace {
+        tmp.persist(path)?;
+    } else {
+        tmp.persist_noclobber(path)?;
+    }
+    File::open(dir)?.sync_all()
+}
+#[derive(Serialize, Deserialize, Default)]
+pub struct State {
+    pub managed: Managed,
+    pub journal: Vec<Entry>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Entry {
+    pub action: Action,
+    pub status: String,
+}
+pub struct Store {
+    pub state: State,
+    path: PathBuf,
+    _lock: File,
+}
+impl Store {
+    pub fn open(config: &Path) -> Io<Self> {
+        let config = fs::canonicalize(config)?;
+        let root = config.parent().unwrap().join(".mailops");
+        match fs::DirBuilder::new().mode(0o700).create(&root) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        let meta = root.symlink_metadata()?;
+        if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+            return Err(io::Error::other(
+                "expected private .mailops directory (0700)",
+            ));
+        }
+        let lock = File::open(&root)?;
+        lock.try_lock()
+            .map_err(|_| io::Error::other("state locked by another process"))?;
+        let path = root.join(format!(
+            "{}.json",
+            config
+                .file_name()
+                .unwrap()
+                .to_str()
+                .ok_or_else(|| io::Error::other("invalid config filename"))?
+        ));
+        let state = if path.try_exists()? {
+            let meta = path.symlink_metadata()?;
+            if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::other("expected private state (0600)"));
+            }
+            serde_json::from_slice(&fs::read(&path)?)
+                .map_err(|_| io::Error::other("invalid local state"))?
+        } else {
+            State::default()
+        };
+        Ok(Self {
+            state,
+            path,
+            _lock: lock,
+        })
+    }
+    pub fn flush(&self) -> Io<()> {
+        save(&self.path, &serde_json::to_vec_pretty(&self.state)?, true)
+    }
+}

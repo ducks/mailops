@@ -1,0 +1,18 @@
+version = 1
+
+[providers.simplelogin]
+type = "simplelogin"
+api_key_env = "SIMPLELOGIN_API_KEY"
+
+[mailboxes.personal]
+provider = "simplelogin"
+address = "personal@example.com"
+
+[domains."mail.example.org"]
+provider = "simplelogin"
+catch_all = false
+
+[domains."mail.example.org".aliases.hello]
+enabled = true
+mailboxes = ["personal"]
+description = "General inquiries"

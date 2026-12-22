@@ -1,0 +1,352 @@
+mod apply;
+mod dns;
+mod storage;
+use clap::{Parser, Subcommand};
+use mailops_core::{Account, Config};
+use mailops_provider::{Map, Provider, Result, Snapshot};
+use mailops_simplelogin::{CAPS, SimpleLogin, endpoint};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf, process::ExitCode};
+use storage::{Store, save};
+
+#[derive(Parser)]
+#[command(name = "mailops", version, about = "Email as Code")]
+struct Cli {
+    #[arg(long, global = true, default_value = "mailops.toml")]
+    config: PathBuf,
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    Init,
+    Validate,
+    Providers,
+    Dns {
+        #[command(subcommand)]
+        command: dns::Dns,
+    },
+    /// Normalize TOML. Removes comments.
+    Fmt {
+        #[arg(long)]
+        check: bool,
+    },
+    /// Discover resources without adopting them.
+    Import {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long, default_value = "SIMPLELOGIN_API_KEY")]
+        api_key_env: String,
+        #[arg(long)]
+        domain: Vec<String>,
+        #[arg(long)]
+        alias: Vec<String>,
+    },
+    /// Record one existing resource ID locally.
+    Adopt {
+        resource: String,
+    },
+    Plan {
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    Status,
+    Drift,
+    /// Apply only the reviewed file, after re-reading the provider.
+    Apply {
+        plan: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Acknowledge an uncertain write after independently checking the provider.
+    Recover {
+        resource: String,
+        #[arg(long)]
+        acknowledge: bool,
+    },
+    Aliases {
+        #[command(subcommand)]
+        command: List,
+    },
+    Mailboxes {
+        #[command(subcommand)]
+        command: List,
+    },
+    Domains {
+        #[command(subcommand)]
+        command: List,
+    },
+}
+#[derive(Subcommand)]
+enum List {
+    List,
+}
+fn resolve(a: &Account) -> Result<mailops_provider::Capabilities> {
+    if a.kind != "simplelogin" {
+        return Err("unsupported provider type".into());
+    }
+    endpoint(a.base_url.as_deref())?;
+    Ok(CAPS)
+}
+fn client(a: &Account) -> Result<SimpleLogin> {
+    resolve(a)?;
+    SimpleLogin::new(
+        a.base_url.as_deref(),
+        &std::env::var(&a.api_key_env).map_err(|_| format!("set {}", a.api_key_env))?,
+    )
+}
+async fn inspect(c: &Config) -> Result<Map<Snapshot>> {
+    let mut out = Map::new();
+    for (name, a) in &c.providers {
+        out.insert(name.clone(), client(a)?.observe().await?);
+    }
+    Ok(out)
+}
+type Outcome = std::result::Result<Value, (u8, String)>;
+fn invalid(e: String) -> (u8, String) {
+    (2, e)
+}
+fn remote(e: String) -> (u8, String) {
+    (3, e)
+}
+fn local(e: impl std::fmt::Display) -> (u8, String) {
+    (1, e.to_string())
+}
+async fn run(cli: &Cli) -> Outcome {
+    if let Command::Import {
+        provider,
+        base_url,
+        api_key_env,
+        domain,
+        alias,
+    } = &cli.command
+    {
+        if cli.config.try_exists().map_err(local)? {
+            return Err(local("configuration already exists"));
+        }
+        let a = Account {
+            kind: provider.clone(),
+            api_key_env: api_key_env.clone(),
+            base_url: base_url.clone(),
+        };
+        let empty = Config {
+            version: 1,
+            providers: Map::from([(provider.clone(), a.clone())]),
+            mailboxes: Map::new(),
+            domains: Map::new(),
+        };
+        empty.validate(resolve).map_err(invalid)?;
+        let s = client(&a)
+            .map_err(remote)?
+            .observe()
+            .await
+            .map_err(remote)?;
+        let (c, warnings) =
+            mailops_core::import(provider, a, &s, domain, alias).map_err(invalid)?;
+        c.validate(resolve).map_err(invalid)?;
+        save(&cli.config, c.render().map_err(invalid)?.as_bytes(), false).map_err(local)?;
+        return Ok(
+            json!({"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
+        );
+    }
+    match &cli.command {
+        Command::Dns { command } => return dns::run(command),
+        Command::Providers => return Ok(json!({"simplelogin":CAPS})),
+        Command::Init => {
+            save(&cli.config,b"version = 1\n\n[providers.simplelogin]\ntype = \"simplelogin\"\napi_key_env = \"SIMPLELOGIN_API_KEY\"\n",false).map_err(local)?;
+            return Ok(json!("configuration created"));
+        }
+        _ => {}
+    }
+    let config =
+        Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
+    config.validate(resolve).map_err(invalid)?;
+    if matches!(cli.command, Command::Validate) {
+        return Ok(json!("configuration valid"));
+    }
+    if let Command::Fmt { check } = cli.command {
+        let data = config.render().map_err(invalid)?;
+        if check {
+            if data != fs::read_to_string(&cli.config).map_err(local)? {
+                return Err(invalid("configuration needs formatting".into()));
+            }
+        } else {
+            save(&cli.config, data.as_bytes(), true).map_err(local)?
+        }
+        return Ok(json!("configuration formatted"));
+    }
+    if matches!(
+        cli.command,
+        Command::Apply { .. }
+            | Command::Recover { .. }
+            | Command::Plan { .. }
+            | Command::Status
+            | Command::Drift
+            | Command::Adopt { .. }
+    ) {
+        let mut store = Store::open(&cli.config).map_err(local)?;
+        let snapshots = inspect(&config).await.map_err(remote)?;
+        if let Command::Adopt { resource } = &cli.command {
+            let owner = mailops_core::adopt(&config, &snapshots, resource).map_err(invalid)?;
+            if store
+                .state
+                .managed
+                .get(resource)
+                .is_some_and(|old| old != &owner)
+            {
+                return Err(local("existing ownership differs; inspect state"));
+            }
+            store.state.managed.insert(resource.clone(), owner);
+            store.flush().map_err(local)?;
+            return Ok(json!({"adopted":resource}));
+        }
+        let mut p = mailops_core::plan(&config, &snapshots, &store.state.managed, resolve)
+            .map_err(invalid)?;
+        p.journal_revision = store.state.journal.len();
+        if let Command::Apply { plan, yes } = &cli.command {
+            return apply::apply(&mut store, p, plan, *yes).await;
+        }
+        if let Command::Recover {
+            resource,
+            acknowledge,
+        } = &cli.command
+        {
+            if !acknowledge {
+                return Err(local("verify remote inventory, then pass --acknowledge"));
+            }
+            let e = store
+                .state
+                .journal
+                .iter_mut()
+                .find(|e| e.status == "uncertain" && e.action.resource == *resource)
+                .ok_or_else(|| local("no uncertain operation for resource"))?;
+            e.status = "acknowledged".into();
+            store.flush().map_err(local)?;
+            return Ok(json!("acknowledged locally; review a fresh plan"));
+        }
+        if let Command::Plan { out: Some(path) } = &cli.command {
+            save(path, &serde_json::to_vec_pretty(&p).map_err(local)?, false).map_err(local)?;
+        }
+        let uncertain = store.state.journal.iter().any(|e| e.status == "uncertain");
+        let mut result = json!({"uncertain":uncertain,"changes":p.actions.len(),"actions":p.actions,"conflicts":p.conflicts,"unmanaged":p.unmanaged,"managed":p.managed.len(),"drift":p.drift()||uncertain,"deletions":0});
+        if matches!(cli.command, Command::Status) {
+            result["journal"] = json!(store.state.journal);
+        }
+        return Ok(result);
+    }
+    let snapshots = inspect(&config).await.map_err(remote)?;
+    let mut out = Map::new();
+    for (account, s) in snapshots {
+        out.insert(
+            account,
+            match cli.command {
+                Command::Aliases { .. } => json!(s.aliases),
+                Command::Domains { .. } => json!(s.domains),
+                Command::Mailboxes { .. } => json!(s.mailboxes),
+                _ => unreachable!(),
+            },
+        );
+    }
+    Ok(json!(out))
+}
+fn human(value: &Value, indent: usize) {
+    if indent == 0
+        && let Some(actions) = value["actions"].as_array()
+    {
+        for a in actions {
+            let operation = match a["operation"].as_str() {
+                Some("create") => "+ Create alias",
+                Some("toggle") if a["after"]["enabled"] == true => "~ Enable alias",
+                Some("toggle") => "~ Disable alias",
+                Some("configure_domain") => "! Change domain routing",
+                _ => "~ Update alias",
+            };
+            println!(
+                "{}  {operation} {}",
+                a["account"].as_str().unwrap(),
+                a["resource"].as_str().unwrap()
+            );
+            for key in ["catch_all", "mailboxes", "description"] {
+                let (old, new) = (&a["before"][key], &a["after"][key]);
+                if old != new {
+                    println!("    {key}  {old} -> {new}")
+                }
+            }
+        }
+        for problem in value["conflicts"].as_array().unwrap() {
+            println!("! {problem}")
+        }
+        if value["uncertain"] == true {
+            println!("! Uncertain write. Inspect status before recovery.")
+        }
+        println!(
+            "{} changes, 0 deletions, {} managed, {} unmanaged declarations",
+            actions.len(),
+            value["managed"],
+            value["unmanaged"].as_array().unwrap().len()
+        );
+        if let Some(entries) = value["journal"].as_array() {
+            for e in entries {
+                println!("  {} {}", e["status"], e["action"])
+            }
+        }
+        return;
+    }
+
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                print!("{:indent$}{} ", "", k.escape_debug());
+                if v.is_object() || v.is_array() {
+                    println!();
+                    human(v, indent + 2)
+                } else {
+                    println!("{v}")
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                println!("{:indent$}- {item}", "")
+            }
+        }
+        Value::String(s) => println!("{}", s.escape_debug()),
+        _ => println!("{value}"),
+    }
+}
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .without_time()
+        .with_max_level(tracing::Level::ERROR)
+        .init();
+    let cli = Cli::parse();
+    match run(&cli).await {
+        Ok(v) => {
+            if cli.json {
+                println!("{v}")
+            } else {
+                human(&v, 0)
+            }
+            if matches!(cli.command, Command::Drift | Command::Dns { .. }) && v["drift"] == true {
+                ExitCode::from(4)
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err((code, msg)) => {
+            if cli.json {
+                println!("{}", json!({"error":msg,"code":code}))
+            } else {
+                tracing::error!(code, "{}", msg.escape_debug())
+            }
+            ExitCode::from(code)
+        }
+    }
+}

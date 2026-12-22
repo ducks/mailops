@@ -1,0 +1,58 @@
+# Operator guide
+
+## Configuration v1
+
+Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state. Use version = 1. Unknown fields, unresolved or repeated destinations, duplicate addresses and cross-account references fail validation. Use lowercase ASCII domain names, punycode for international domains, and lowercase unquoted email local parts. Quote TOML keys containing dots. Mailbox comparisons are case-insensitive. Account and mailbox labels use ASCII letters, digits, underscores and hyphens.
+
+- Each providers.NAME needs type = "simplelogin" and api_key_env naming a variable. Optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
+- Each mailboxes.NAME has provider and address. These are references to existing mailboxes. Verify them in the dashboard first. New routing to unverified destinations is blocked.
+- Each domains."example.org" has provider, optional catch_all and optional default_mailbox. Omission preserves the corresponding remote value. The default represents the full single destination for the domain. Changing it can replace multiple destinations. Review all before and after routes. Public alias domains can group existing aliases without domain settings.
+- Each nested aliases.NAME requires enabled and a nonempty mailboxes array. description maps to the note. Omission leaves an existing note untouched. An empty string clears it. Import normalizes null notes to empty strings. Routes are treated as sets.
+- fmt rewrites normalized TOML and removes comments. fmt --check compares without writing. Back up hand-written files first. validate is offline. Remote quota, verification, provider policy and available suffixes are checked during planning or apply and can change.
+
+Use one file per environment. Multi-file merging is deferred. Import creates box_ID references, preserves supported alias properties and reports omitted settings. Unselected addresses may still be visible in provider responses and private plan snapshots. Only single domain defaults are modeled. PGP, pinning, display names, activity, reverse aliases, random prefixes and provider-specific policies are outside reconciliation. Import does not transfer those settings.
+
+## Ownership and review
+
+A matching imported alias is unmanaged until explicitly adopted. A mismatch blocks apply. Use adopt with the full address or a custom domain name. Domain adoption is independent of alias adoption. Adding a new enabled alias proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
+
+A missing managed alias or changed remote ID is a conflict. Removal from TOML never means deletion. Keep managed declarations or review the state backup and restore the intended configuration. Leave dynamic aliases undeclared to preserve them. An address conflict cannot silently transfer ownership. New domains and mailboxes require out-of-band setup and verification. Catch-all activation requires adopting the domain, declaring a verified default and approving the saved plan. It may route mail for every unknown address. Review this separately.
+
+The plan includes desired configuration, managed bindings, journal revision, normalized provider snapshots and ordered operations. Compare before and after values including destinations. Only apply the exact file you reviewed from trusted storage. Plans are unsigned. Apply recomputes the plan, refuses conflicts and rechecks the entire account around each write. A change elsewhere in the account can invalidate it. SimpleLogin has no conditional write guarantee here. Another actor could still change routing between observation and mutation. Serialize operators and pause automation during changes. Disable happens before rerouting, enable after rerouting. There is no rollback across requests or accounts.
+
+## Privacy and GitOps
+
+Keep the MailOps source checkout separate from the private configuration repository. Ignore .mailops/, *.plan, *.plan.json, .env* and other local exports. Use a private path and a .plan suffix for saved plans. Review addresses and descriptions before deliberately tracking mailops.toml. The source checkout ignores that filename by default. Git history is not a secrets manager. Removing a file leaves history, clones, logs and backups. Revoke leaked keys.
+
+Treat config as trusted input. A changed base_url or api_key_env could send an environment value to a different service. Never run credentialed commands on untrusted pull requests. Use protected branches and a review gate. Run offline validation on proposed changes. Use examples/validate.yml with an installed, trusted binary on a dedicated isolated runner, or adapt the source CI to your checkout. Generate plans privately against approved configuration with environment-specific credentials. Restrict access to plans and approval logs. Reuse a protected state volume and serialize jobs. Never post raw inventory to a public PR. No telemetry, message reads, contact requests, DNS writes or email sends. The upstream alias response can include activity which is discarded during decoding.
+
+## Recovery
+
+The private .mailops directory beside the config holds a JSON file per filename with managed IDs and journal entries. Keep it at 0700 and files at 0600. A directory lock protects local operations. Writes use a synced temporary file and rename. Back up state privately before moving or renaming a config. Manage access to the parent directory. Losing state loses ownership evidence.
+
+1. Stop other writers. Read mailops status --json and inspect .mailops/mailops.toml.json if the API is down. Completed means read-back matched. Skipped means never attempted. Failed marks an attempt stopped before the write. An uncertain entry means a request may have had remote effects.
+2. Check the provider dashboard and fresh inventory, including destination IDs. Wait for in-flight requests to settle. Never repeat a toggle manually on the basis of an error. MailOps reads the alias on both sides of one toggle POST. An ambiguous response is accepted only after observing the intended result.
+3. Resolve discrepancies, then run `mailops recover hello@mail.example.org --acknowledge` for the uncertain resource. This records your review locally and sends no mutation. If a create succeeded without recorded ownership, independently verify it before adopting. Restore a trusted backup if a managed ID has been lost. Never guess an ID.
+4. Run plan again with a new filename. Review remaining operations before approving. A 429 stops the run. Respect Retry-After and provider quotas. Full inventory reads can be expensive on large accounts.
+
+## Exit codes
+
+0 means success, including a plan that reports changes or conflicts. 1 means local I/O, approval or recovery error. 2 means CLI usage, invalid configuration, stale or blocked plan. 3 means provider or DNS error. 4 means detected drift for drift, dns check or dns diff. Status and plan expose drift as a JSON boolean. Clap usage diagnostics go to stderr.
+
+## DNS
+
+Copy examples/dns.json and replace every fictitious value with verified records from your domain dashboard. Use lowercase names without a trailing dot, absolute MX and CNAME targets with a trailing dot, and unquoted TXT content. Include provider verification TXT, SPF, DKIM selectors, DMARC and the complete intended MX set. The example has no operational provider values.
+
+```sh
+mailops dns records mail.example.org --file dns.json
+mailops dns check mail.example.org --file dns.json
+mailops dns diff mail.example.org --file dns.json
+```
+
+Records renders proposed zone lines offline. Check queries only supplied names and types via the configured resolver. Diff also returns observed values. Unexpected MX records and missing expected records flag drift. Other TXT values are tolerated. This is a literal comparison for simple records, with a 255-byte TXT limit. It does not evaluate policies, propagate changes or authorize replacing MX records. DNS queries reveal names to your resolver.
+
+## Trying a real account
+
+A second account is optional. Import, inventory, plan, drift and status use GET requests. Adopt changes only local ownership. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
+
+Review every change in the plan before running `mailops apply reviewed.plan --yes`. Approval covers the whole plan. Verify the result with `mailops drift` and the provider dashboard.

@@ -1,0 +1,56 @@
+# MailOps
+
+**Email as Code.** GitOps for your inbox.
+
+MailOps compares a versioned TOML file with provider inventory and locally adopted IDs. Review changes before applying them. SimpleLogin is the first backend. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
+
+This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
+
+For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
+
+## Install
+
+From this checkout, use a current stable Rust toolchain, linker and Make.
+
+```sh
+make setup
+make check
+make install
+mailops --help
+```
+
+Or use Nix with flakes enabled. Run `nix run . -- providers`, `nix develop`, `nix build` or `nix flake check`. Linux x86-64 and ARM64 outputs are defined. No NixOS installation is required. DNS queries use dig.
+
+For an offline tour after dependency setup, run `make demo`. The example uses reserved domains. `cargo test --locked --offline --test workflow` rehearses provider operations on loopback.
+
+## Import a SimpleLogin account
+
+In SimpleLogin settings, generate a dedicated API key. Supply it through your secret manager as SIMPLELOGIN_API_KEY. See https://simplelogin.io/docs/ and docs/plan.md for API details. Run the following in an empty private directory.
+
+```sh
+umask 077
+mailops import --provider simplelogin
+mailops validate
+mailops plan
+```
+
+Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` instead of import to start with an empty inventory declaration.
+
+## Change one alias
+
+Substitute a real imported address. Adopt binds the remote ID locally without editing the provider.
+
+```sh
+mailops adopt hello@mail.example.org
+# Edit the alias description, enabled flag or mailbox references in mailops.toml.
+mailops validate
+mailops plan --out reviewed.plan
+# Inspect the file and command output before approving.
+mailops apply reviewed.plan --yes
+mailops drift
+mailops plan
+```
+
+After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. No deletion command exists. Use enabled = false to stop forwarding.
+
+Use `mailops aliases list`, `mailops domains list`, `mailops mailboxes list`, `mailops providers` or `mailops status` for inspection. Add `--json` for scripts. See docs/operations.md for configuration, GitOps, safety, DNS and recovery. See docs/development.md for architecture, tests, release and future directions.

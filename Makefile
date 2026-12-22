@@ -1,0 +1,30 @@
+.PHONY: help setup fmt format lint test check build demo clean install release-check release
+help:
+	@echo 'setup fmt lint test check build demo clean install release-check release'
+setup:
+	cargo fetch --locked
+fmt format:
+	cargo fmt --all
+lint:
+	cargo fmt --all -- --check
+	cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+test:
+	cargo test --locked --offline --workspace
+check: lint test demo
+build:
+	cargo build --release --locked --offline --workspace
+demo:
+	cargo run --locked --offline --quiet -- --config examples/inspect.toml validate
+	cargo run --locked --offline --quiet -- dns records mail.example.org --file examples/dns.json
+clean:
+	cargo clean --target-dir target
+install:
+	cargo install --locked --path crates/mailops-cli
+release-check: check build
+	target/release/mailops --version
+	target/release/mailops --config examples/inspect.toml validate
+release: release-check
+	@set -eu; name=mailops-$$(target/release/mailops --version | cut -d' ' -f2)-$$(uname -m)-linux; \
+	mkdir -p dist; test ! -e "dist/$$name.tar.gz"; \
+	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/dns.json examples/validate.yml -C target/release mailops; \
+	cd dist; sha256sum "$$name.tar.gz" > "$$name.tar.gz.sha256"; sha256sum -c "$$name.tar.gz.sha256"

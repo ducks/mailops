@@ -1,0 +1,164 @@
+use mailops_provider::{Capabilities, Map, Result, Support};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub version: u32,
+    pub providers: Map<Account>,
+    #[serde(default)]
+    pub mailboxes: Map<Destination>,
+    #[serde(default)]
+    pub domains: Map<Zone>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Account {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub api_key_env: String,
+    pub base_url: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Destination {
+    pub provider: String,
+    pub address: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Zone {
+    pub provider: String,
+    pub catch_all: Option<bool>,
+    pub default_mailbox: Option<String>,
+    #[serde(default)]
+    pub aliases: Map<Route>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub mailboxes: Vec<String>,
+    pub enabled: bool,
+    pub description: Option<String>,
+}
+
+pub fn domain(s: &str) -> bool {
+    s.len() <= 253
+        && s.contains('.')
+        && s.split('.').all(|l| {
+            (1..=63).contains(&l.len())
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+fn local(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && !s.starts_with('.')
+        && !s.ends_with('.')
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+-/=?^_`{|}~".contains(&b))
+}
+fn label(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+}
+impl Config {
+    pub fn parse(input: &str) -> Result<Self> {
+        toml::from_str(input).map_err(|e: toml::de::Error| {
+            format!(
+                "invalid TOML, unknown field or schema mismatch near byte {}",
+                e.span().map_or(0, |s| s.start)
+            )
+        })
+    }
+    pub fn render(&self) -> Result<String> {
+        toml::to_string_pretty(self).map_err(|_| "cannot serialize configuration".into())
+    }
+    pub fn validate(&self, resolve: impl Fn(&Account) -> Result<Capabilities>) -> Result<()> {
+        if self.version != 1 || self.providers.is_empty() {
+            return Err("expected version 1 and at least one provider".into());
+        }
+        let mut caps = Map::new();
+        for (name, a) in &self.providers {
+            let env = &a.api_key_env;
+            if !label(name)
+                || !label(env)
+                || env.contains('-')
+                || env.as_bytes()[0].is_ascii_digit()
+            {
+                return Err("invalid account or environment variable name".into());
+            }
+            caps.insert(name.clone(), resolve(a)?);
+        }
+        let mut seen = BTreeSet::new();
+        for (name, m) in &self.mailboxes {
+            let address = m.address.to_ascii_lowercase();
+            if !label(name)
+                || !caps.contains_key(&m.provider)
+                || address.len() > 254
+                || !address
+                    .split_once('@')
+                    .is_some_and(|(l, d)| local(l) && domain(d))
+                || !seen.insert(address)
+            {
+                return Err(format!(
+                    "invalid or duplicate mailbox or unknown provider for {name:?}"
+                ));
+            }
+        }
+        for (d, z) in &self.domains {
+            if !domain(d) {
+                return Err(format!("invalid domain {d:?}"));
+            }
+            let c = caps.get(&z.provider).ok_or("unknown domain provider")?;
+            let check = |n: &String| {
+                self.mailboxes
+                    .get(n)
+                    .is_some_and(|m| m.provider == z.provider)
+            };
+            if z.catch_all.is_some() && c.catch_all != Support::Native
+                || z.default_mailbox.is_some() && c.domain_routing != Support::Native
+            {
+                return Err("unsupported domain settings".into());
+            }
+            if z.default_mailbox.as_ref().is_some_and(|n| !check(n)) {
+                return Err("invalid default mailbox".into());
+            }
+            for (l, r) in &z.aliases {
+                if !local(l)
+                    || l.to_lowercase() != *l
+                    || l.len() + d.len() > 253
+                    || !seen.insert(format!("{l}@{d}"))
+                {
+                    return Err(format!("invalid or duplicate alias {l:?}"));
+                }
+                if r.mailboxes.is_empty()
+                    || !r.mailboxes.iter().all(check)
+                    || r.mailboxes.iter().collect::<BTreeSet<_>>().len() != r.mailboxes.len()
+                {
+                    return Err(format!("invalid mailbox references for {l}@{d}"));
+                }
+                if c.routing != Support::Native
+                    || c.enabled != Support::Native
+                    || r.description.is_some() && c.description != Support::Native
+                {
+                    return Err("unsupported alias settings".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+mod plan;
+pub use plan::*;
+mod import;
+pub use import::import;
+pub mod reconcile;
+
+#[cfg(test)]
+mod tests;
