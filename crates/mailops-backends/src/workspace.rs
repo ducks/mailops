@@ -43,10 +43,7 @@ impl Provider for Workspace {
         for _ in 0..10000 {
             let mut path="/admin/directory/v1/users?customer=my_customer&maxResults=500&projection=full&fields=kind,nextPageToken,users(id,primaryEmail,suspended,aliases,nonEditableAliases)".to_owned();
             if let Some(token) = next.take() {
-                let mut url = reqwest::Url::parse("https://localhost/").unwrap();
-                url.query_pairs_mut().append_pair("pageToken", &token);
-                path.push('&');
-                path.push_str(url.query().unwrap());
+                path = self.0.with_parameter(&path, "pageToken", &token)?;
             }
             let page: Page = self.0.read(&path, None).await?;
             if page.kind != "admin#directory#users" {

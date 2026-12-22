@@ -157,7 +157,9 @@ impl Config {
                 return Err(format!("invalid domain {d:?}"));
             }
             let c = caps.get(&z.provider).ok_or("unknown domain provider")?;
-            if c.domains == Support::Unsupported && c.routing == Support::Unsupported {
+            if c.domains == Support::Unsupported
+                && (c.routing == Support::Unsupported || z.aliases.is_empty())
+            {
                 return Err("unsupported domain inventory".into());
             }
             let check = |n: &String| {

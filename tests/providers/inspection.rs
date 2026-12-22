@@ -12,6 +12,8 @@ fn base(provider: &str, url: String) -> String {
 }
 fn roundtrip(provider: &str, script: Vec<Reply>, changed: Vec<Reply>, needle: &str) {
     let mut replies = script.clone();
+    replies.extend(script.clone());
+    replies.extend(script.clone());
     replies.extend(script);
     replies.extend(changed);
     let (url, h) = bearer(replies);
@@ -26,6 +28,19 @@ fn roundtrip(provider: &str, script: Vec<Reply>, changed: Vec<Reply>, needle: &s
     assert!(
         c.contains(needle) && !c.contains("private@example.org") && !c.contains("mock-bearer"),
         "{c}"
+    );
+    let o = run(&dir, &["identities", "list", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(!v[provider].as_array().unwrap().is_empty());
+    let o = run(&dir, &["audit", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(
+        v["accounts"][provider]["inventory"]["identities"]
+            .as_u64()
+            .unwrap()
+            > 0
     );
     let o = run(&dir, &["drift"]);
     assert!(o.status.success(), "{o:?}");
@@ -175,4 +190,30 @@ fn proton_scim_reports_users_not_mailboxes() {
     let mut missing = pages(false);
     missing[1].2 = missing[0].2.clone();
     reject("proton", missing);
+}
+
+#[test]
+fn filtered_proton_import_never_exports_other_users() {
+    let (url, h) = bearer(vec![get(
+        "GET /tenant/v2/Users",
+        json!({"totalResults":2,"startIndex":1,"itemsPerPage":2,"Resources":[{"id":"a","userName":"person@example.org","active":true},{"id":"b","userName":"private@example.org","active":false}]}),
+    )]);
+    let dir = TempDir::new().unwrap();
+    let o = run(
+        &dir,
+        &[
+            "import",
+            "--provider",
+            "proton",
+            "--base-url",
+            &base("proton", url),
+            "--alias",
+            "person@example.org",
+        ],
+    );
+    assert!(o.status.success(), "{o:?}");
+    let c = std::fs::read_to_string(dir.path().join("mailops.toml")).unwrap();
+    assert!(c.contains("person@example.org") && !c.contains("private@example.org"));
+    let requests = h.join().unwrap();
+    assert!(requests[0].contains("application/scim+json"));
 }

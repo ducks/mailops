@@ -1296,3 +1296,40 @@ fn credentials_are_pinned_to_the_operator_configured_endpoint() {
 
 #[path = "providers/inspection.rs"]
 mod inspection;
+
+#[test]
+fn audit_missing_activity_is_not_evidence_of_inactivity() {
+    let mut replies = bulk_one(ALIAS, false);
+    let rows = r#"{"id":3,"email":"hello@mail.example.org","enabled":true,"creation_timestamp":1600000000,"latest_activity":null}"#;
+    replies.extend(snapshot(rows).into_iter().skip(2));
+    let (url, h) = server(replies);
+    let dir = fixture(&url);
+    let o = run(&dir, &["audit", "--activity-days", "7", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let f = &v["accounts"]["simplelogin"]["findings"];
+    assert_eq!(f["no_retained_activity"][0], KEY);
+    assert!(f.get("last_retained_activity_before_cutoff").is_none());
+    h.join().unwrap();
+}
+#[test]
+fn identity_assertions_are_provider_specific_and_unique() {
+    let dir = TempDir::new().unwrap();
+    let record =
+        "[[identities.work]]\nkind='directory_user'\naddress='person@example.org'\nactive=true\n";
+    for (kind, rows, valid) in [
+        ("gmail", 1, false),
+        ("google-workspace", 1, true),
+        ("google-workspace", 2, false),
+    ] {
+        std::fs::write(
+            dir.path().join("mailops.toml"),
+            format!(
+                "version=1\n[providers.work]\ntype='{kind}'\napi_key_env='UNSET'\n{}",
+                record.repeat(rows)
+            ),
+        )
+        .unwrap();
+        assert_eq!(run(&dir, &["validate"]).status.success(), valid);
+    }
+}

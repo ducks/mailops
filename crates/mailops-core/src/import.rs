@@ -16,7 +16,11 @@ pub fn import(
         domains: Map::new(),
         mailboxes: Map::new(),
     };
-    let mut warnings=vec!["Only routes, enabled status, notes, catch-all and single domain defaults are represented. Review other settings in the provider dashboard.".to_string()];
+    let mut warnings = if caps.routing == Support::Unsupported {
+        Vec::new()
+    } else {
+        vec!["Only routes, enabled status, notes, catch-all and single domain defaults are represented. Review other settings in the provider dashboard.".to_string()]
+    };
     let mut names = Map::new();
     for (address, m) in &s.mailboxes {
         names.insert(address.clone(), format!("box_{}", m.id));

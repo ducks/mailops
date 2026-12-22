@@ -46,9 +46,17 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
                 } => add("pending_verification", address),
                 Identity::AutoForward {
                     address,
-                    destination: Some(_),
+                    destination,
+                    filter_destinations,
                     ..
-                } => add("automatic_forwarding", address),
+                } => {
+                    if destination.is_some() {
+                        add("automatic_forwarding", address)
+                    }
+                    if !filter_destinations.is_empty() {
+                        add("filter_forwarding", address)
+                    }
+                }
                 _ => (),
             }
         }
@@ -89,6 +97,14 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
                 add("unverified_or_unknown_mailboxes", m)
             }
         }
+        for m in config.mailboxes.values().filter(|m| m.provider == *name) {
+            if !inventory
+                .mailboxes
+                .contains_key(&m.address.to_ascii_lowercase())
+            {
+                add("missing_declared_mailboxes", &m.address)
+            }
+        }
         for (domain, zone) in config.domains.iter().filter(|(_, z)| z.provider == *name) {
             for local in zone.aliases.keys() {
                 let key = format!("{local}@{domain}");
@@ -108,6 +124,14 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
                         .get(address)
                         .filter(|row| row.enabled == a.enabled)
                         .ok_or_else(|| remote("inventory changed during activity audit".into()))?;
+                    if row.created_at == 0
+                        || row.created_at > 253_402_300_799
+                        || row
+                            .last_activity
+                            .is_some_and(|t| t == 0 || t > 253_402_300_799)
+                    {
+                        return Err(remote("invalid provider activity timestamp".into()));
+                    }
                     match row.last_activity {
                         None => add("no_retained_activity", address),
                         Some(t) if t < cutoff => {

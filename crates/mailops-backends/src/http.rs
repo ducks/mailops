@@ -47,6 +47,15 @@ impl Http {
                 .map_err(|_| "cannot build HTTP client")?,
         })
     }
+    pub(crate) fn with_parameter(&self, path: &str, key: &str, value: &str) -> Result<String> {
+        let mut url = reqwest::Url::parse(&format!("{}{path}", self.base))
+            .map_err(|_| "invalid request URL")?;
+        url.query_pairs_mut().append_pair(key, value);
+        url.as_str()
+            .strip_prefix(&self.base)
+            .map(str::to_owned)
+            .ok_or_else(|| "unexpected request URL".into())
+    }
     pub fn scim(mut self) -> Self {
         self.accept = HeaderValue::from_static("application/scim+json");
         self
