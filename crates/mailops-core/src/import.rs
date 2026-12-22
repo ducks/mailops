@@ -4,6 +4,7 @@ use mailops_provider::Snapshot;
 pub fn import(
     name: &str,
     account: Account,
+    caps: Capabilities,
     s: &Snapshot,
     domains: &[String],
     aliases: &[String],
@@ -38,6 +39,7 @@ pub fn import(
             continue;
         }
         let default_mailbox = match remote.mailboxes.as_slice() {
+            _ if caps.domain_routing == Support::Unsupported => None,
             [address] => Some(names.get(address).ok_or("unknown domain mailbox")?.clone()),
             _ => {
                 warnings.push(format!("{d}: omitted non-single domain default"));
@@ -48,7 +50,7 @@ pub fn import(
             d.clone(),
             Zone {
                 provider: name.into(),
-                catch_all: Some(remote.catch_all),
+                catch_all: (caps.catch_all != Support::Unsupported).then_some(remote.catch_all),
                 default_mailbox,
                 aliases: Map::new(),
             },
@@ -73,7 +75,8 @@ pub fn import(
             l.into(),
             Route {
                 enabled: a.enabled,
-                description: Some(a.description.clone()),
+                description: (caps.description != Support::Unsupported)
+                    .then(|| a.description.clone()),
                 mailboxes: a
                     .mailboxes
                     .iter()

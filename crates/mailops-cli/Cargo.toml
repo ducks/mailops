@@ -12,7 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 mailops-provider.workspace=true
 mailops-core.workspace = true
-mailops-simplelogin.workspace = true
+mailops-backends.workspace = true
 tokio.workspace = true
 clap = { version = "4", features = ["derive"] }
 tracing = "0.1"

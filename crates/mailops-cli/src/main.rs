@@ -3,9 +3,9 @@ mod apply;
 mod dns;
 mod storage;
 use clap::{Parser, Subcommand};
+use mailops_backends::{client, defaults, providers, resolve};
 use mailops_core::{Account, Config};
 use mailops_provider::{Map, Provider, Result, Snapshot};
-use mailops_simplelogin::{CAPS, SimpleLogin, endpoint};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::ExitCode};
 use storage::{Store, save};
@@ -40,8 +40,8 @@ enum Command {
         provider: String,
         #[arg(long)]
         base_url: Option<String>,
-        #[arg(long, default_value = "SIMPLELOGIN_API_KEY")]
-        api_key_env: String,
+        #[arg(long)]
+        api_key_env: Option<String>,
         #[arg(long)]
         domain: Vec<String>,
         #[arg(long)]
@@ -103,20 +103,6 @@ enum AliasCommand {
 #[derive(Subcommand)]
 enum List {
     List,
-}
-fn resolve(a: &Account) -> Result<mailops_provider::Capabilities> {
-    if a.kind != "simplelogin" {
-        return Err("unsupported provider type".into());
-    }
-    endpoint(a.base_url.as_deref())?;
-    Ok(CAPS)
-}
-fn client(a: &Account) -> Result<SimpleLogin> {
-    resolve(a)?;
-    SimpleLogin::new(
-        a.base_url.as_deref(),
-        &std::env::var(&a.api_key_env).map_err(|_| format!("set {}", a.api_key_env))?,
-    )
 }
 enum Inspection<'a> {
     Full,
@@ -185,9 +171,10 @@ async fn run(cli: &Cli) -> Outcome {
         if cli.config.try_exists().map_err(local)? {
             return Err(local("configuration already exists"));
         }
+        let (env, warning) = defaults(provider).map_err(invalid)?;
         let a = Account {
             kind: provider.clone(),
-            api_key_env: api_key_env.clone(),
+            api_key_env: api_key_env.clone().unwrap_or_else(|| env.into()),
             base_url: base_url.clone(),
         };
         let empty = Config {
@@ -197,13 +184,17 @@ async fn run(cli: &Cli) -> Outcome {
             domains: Map::new(),
         };
         empty.validate(resolve).map_err(invalid)?;
+        let caps = resolve(&a).map_err(invalid)?;
         let s = client(&a)
             .map_err(remote)?
             .discover(&Map::new())
             .await
             .map_err(remote)?;
-        let (c, warnings) =
-            mailops_core::import(provider, a, &s, domain, alias).map_err(invalid)?;
+        let (c, mut warnings) =
+            mailops_core::import(provider, a, caps, &s, domain, alias).map_err(invalid)?;
+        if !warning.is_empty() {
+            warnings.push(warning.into())
+        }
         c.validate(resolve).map_err(invalid)?;
         save(&cli.config, c.render().map_err(invalid)?.as_bytes(), false).map_err(local)?;
         return Ok(
@@ -212,7 +203,7 @@ async fn run(cli: &Cli) -> Outcome {
     }
     match &cli.command {
         Command::Dns { command } => return dns::run(command),
-        Command::Providers => return Ok(json!({"simplelogin":CAPS})),
+        Command::Providers => return Ok(json!(providers())),
         Command::Init => {
             save(&cli.config,b"version = 1\n\n[providers.simplelogin]\ntype = \"simplelogin\"\napi_key_env = \"SIMPLELOGIN_API_KEY\"\n",false).map_err(local)?;
             return Ok(json!("configuration created"));

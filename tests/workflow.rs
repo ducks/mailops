@@ -14,12 +14,17 @@ fn run(dir: &TempDir, args: &[&str]) -> Output {
     let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
         .current_dir(dir)
         .env("SIMPLELOGIN_API_KEY", SECRET)
+        .env("ADDYIO_API_KEY", "mock-bearer")
+        .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
+        .env("STALWART_API_TOKEN", "mock-bearer")
         .args(args)
         .output()
         .unwrap();
     for bytes in [&o.stdout, &o.stderr] {
         let s = String::from_utf8_lossy(bytes);
-        assert!(!s.contains(SECRET) && !s.contains("private@example.org"));
+        assert!(
+            !s.contains("mock-bearer") && !s.contains(SECRET) && !s.contains("private@example.org")
+        );
     }
     o
 }
@@ -78,6 +83,15 @@ fn bulk_one(alias: &str, managed: bool) -> Vec<Reply> {
     replies
 }
 fn server(replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<String>>) {
+    authenticated_server(replies, "authentication: mock-secret")
+}
+fn bearer(replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<String>>) {
+    authenticated_server(replies, "authorization: bearer mock-bearer")
+}
+fn authenticated_server(
+    replies: Vec<Reply>,
+    auth: &'static str,
+) -> (String, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let handle = thread::spawn(move || {
@@ -88,11 +102,7 @@ fn server(replies: Vec<Reply>) -> (String, thread::JoinHandle<Vec<String>>) {
             let n = stream.read(&mut buf).unwrap();
             let request = String::from_utf8_lossy(&buf[..n]).into_owned();
             assert!(request.starts_with(path), "{request}");
-            assert!(
-                request
-                    .to_lowercase()
-                    .contains("authentication: mock-secret")
-            );
+            assert!(request.to_lowercase().contains(auth));
             if status == 0 {
                 // Keep the connection open until the child is killed.
                 std::fs::write(data, b"received").unwrap();
@@ -398,6 +408,9 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_mailops"))
         .current_dir(&dir)
         .env("SIMPLELOGIN_API_KEY", SECRET)
+        .env("ADDYIO_API_KEY", "mock-bearer")
+        .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
+        .env("STALWART_API_TOKEN", "mock-bearer")
         .args(args)
         .spawn()
         .unwrap();
@@ -1190,4 +1203,26 @@ fn released_alias_with_drift_requires_explicit_management() {
             .contains("mailops manage")
     );
     h.join().unwrap();
+}
+
+#[tokio::test]
+async fn bearer_errors_redact_response_and_reject_insecure_origins() {
+    use mailops_backends::http::Http;
+    for url in [
+        "http://example.org",
+        "https://user:pass@example.org",
+        "https://example.org/?secret",
+    ] {
+        assert!(Http::new(url.into(), "mock-bearer").is_err());
+    }
+    for status in [302, 401, 429] {
+        let (url, h) = bearer(vec![("GET /test", status, "mock-bearer".into())]);
+        let error = Http::new(url, "mock-bearer")
+            .unwrap()
+            .read::<serde_json::Value>("/test", None)
+            .await
+            .unwrap_err();
+        assert_eq!(error, format!("provider HTTP error {status}"));
+        h.join().unwrap();
+    }
 }

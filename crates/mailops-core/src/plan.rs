@@ -144,7 +144,11 @@ pub fn plan(
                 after.mailboxes = vec![address(m)]
             }
             if &after != before {
-                if !owned {
+                if before.catch_all != after.catch_all && caps.catch_all != Support::Native
+                    || before.mailboxes != after.mailboxes && caps.domain_routing != Support::Native
+                {
+                    p.conflict(d, "read-only domain setting differs")
+                } else if !owned {
                     p.conflict(
                         d,
                         "run mailops manage for this domain before changing routing",
@@ -212,6 +216,13 @@ pub fn plan(
                 target.description = v.clone()
             }
             if &target == old {
+                continue;
+            }
+            if old.enabled != target.enabled && caps.enabled != Support::Native
+                || old.description != target.description && caps.description != Support::Native
+                || old.mailboxes != target.mailboxes && caps.routing != Support::Native
+            {
+                p.conflict(&key, "read-only alias setting differs");
                 continue;
             }
             if !owned {

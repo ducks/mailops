@@ -114,7 +114,11 @@ pub struct Action {
 }
 #[allow(async_fn_in_trait)]
 pub trait Writer: Provider {
-    async fn preflight(&self, action: &Action) -> Result<()>;
+    async fn preflight(&self, _action: &Action) -> Result<()> {
+        Err("read-only provider".into())
+    }
     /// On creation return the assigned identifier.
-    async fn execute(&self, action: &Action, current: &Snapshot) -> Result<Option<String>>;
+    async fn execute(&self, _action: &Action, _current: &Snapshot) -> Result<Option<String>> {
+        Err("read-only provider".into())
+    }
 }
