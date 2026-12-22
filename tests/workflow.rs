@@ -5,6 +5,8 @@ use std::{
     thread,
 };
 use tempfile::TempDir;
+#[path = "providers/stalwart.rs"]
+mod stalwart;
 const EXAMPLE: &str = include_str!("../examples/inspect.toml");
 const BOXES: &str = r#"{"mailboxes":[{"id":1,"email":"personal@example.com","verified":true}]}"#;
 const DOMAINS: &str = r#"[{"id":4,"domain_name":"mail.example.org","catch_all":false,"is_verified":true,"mailboxes":[{"id":1,"email":"personal@example.com"}]}]"#;

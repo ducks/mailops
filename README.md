@@ -6,6 +6,8 @@ MailOps compares a versioned TOML file with provider inventory and locally manag
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
+For Stalwart JMAP inventory see docs/stalwart.md.
+
 For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
 
 ## Install

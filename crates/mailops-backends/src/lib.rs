@@ -1,4 +1,5 @@
 //! Register each backend once. Forward optimized inventory methods as well as writes.
+mod stalwart;
 use mailops_core::Account;
 use mailops_provider::*;
 
@@ -70,4 +71,5 @@ macro_rules! backends {
 }
 backends! {
     simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
+    stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
 }
