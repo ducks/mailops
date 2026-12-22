@@ -66,6 +66,10 @@ Import reads aliases in one CSV export when available. Run `mailops drift` for a
 
 Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` to start with an empty SimpleLogin configuration. For other providers, follow the setup guide in the table above. Cloudflare, Stalwart and Proton SCIM require `--base-url` on import.
 
+## Organize large configurations
+
+Preview `mailops config split` and run `mailops config split --yes` to move each domain and its aliases into a separate TOML file under mailops.d/. The original root is backed up privately. The root filename and state bindings stay the same. Use the same commands as before. See docs/operations.md for include rules and recovery.
+
 ## Check recent SimpleLogin alias activity
 
 Run `mailops aliases list --least-recent` to compare retained events. SimpleLogin normally clears events after 14 days, so the longest-unused alias may be unknown. Add `--limit 5` for five per group or `--json` for scripts. This lookup is read-only.

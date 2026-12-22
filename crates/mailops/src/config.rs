@@ -1,0 +1,161 @@
+use super::*;
+use mailops_core::document::{Document, DomainFile};
+use std::{os::unix::fs::DirBuilderExt, path::Path};
+
+#[derive(Subcommand)]
+pub enum ConfigCommand {
+    /// Preview one file per domain, or write the split with a private backup.
+    Split {
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+pub struct Files {
+    root: PathBuf,
+    original: String,
+    document: Document,
+    parts: Vec<DomainFile>,
+}
+
+fn part_path(root: &Path, name: &str) -> Result<PathBuf> {
+    let mut path = root
+        .parent()
+        .ok_or("missing configuration parent")?
+        .to_owned();
+    for component in name.split('/') {
+        path.push(component);
+        if path
+            .symlink_metadata()
+            .map_err(|_| "missing or inaccessible include")?
+            .is_symlink()
+        {
+            return Err("symlinked includes are not supported".into());
+        }
+    }
+    if !path.is_file() {
+        return Err("expected regular include file".into());
+    }
+    Ok(path)
+}
+
+impl Files {
+    pub fn load(path: &Path) -> std::result::Result<Self, (u8, String)> {
+        let root = path.canonicalize().map_err(local)?;
+        let original = fs::read_to_string(&root).map_err(local)?;
+        Self::read(root, original).map_err(invalid)
+    }
+    fn read(root: PathBuf, original: String) -> Result<Self> {
+        let document = Document::parse(&original)?;
+        let mut parts = Vec::new();
+        for (i, name) in document.paths.iter().enumerate() {
+            let read = || {
+                let path = part_path(&root, name)?;
+                let text = fs::read_to_string(path).map_err(|_| "cannot read domain file")?;
+                DomainFile::parse(&text)
+            };
+            parts.push(read().map_err(|e| format!("include #{}: {e}", i + 1))?);
+        }
+        Ok(Self {
+            root,
+            original,
+            document,
+            parts,
+        })
+    }
+    pub fn resolved(&self) -> Result<Config> {
+        self.document.resolve(&self.parts)
+    }
+
+    pub fn format(&self, check: bool) -> Outcome {
+        let mut files = vec![(self.root.clone(), self.document.render().map_err(invalid)?)];
+        for (part, name) in self.parts.iter().zip(&self.document.paths) {
+            files.push((
+                part_path(&self.root, name).map_err(invalid)?,
+                part.render().map_err(invalid)?,
+            ))
+        }
+        for (path, formatted) in files {
+            if check {
+                if fs::read_to_string(path).map_err(local)? != formatted {
+                    return Err(invalid("configuration needs formatting".into()));
+                }
+            } else {
+                save(&path, formatted.as_bytes(), true).map_err(local)?
+            }
+        }
+        Ok(json!("configuration formatted"))
+    }
+    pub fn split(&self, yes: bool) -> Outcome {
+        if !self.parts.is_empty() {
+            return Err(invalid(
+                "configuration already includes domain files".into(),
+            ));
+        }
+        let mut root = self.document.root.clone();
+        let domains = std::mem::take(&mut root.domains);
+        if domains.is_empty() {
+            return Err(invalid("no domains to split".into()));
+        }
+        let stem = self
+            .root
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.starts_with('.'))
+            .ok_or_else(|| local("expected a non-hidden config filename"))?;
+        let folder = format!("{stem}.d");
+        let parent = self.root.parent().unwrap();
+        let dir = parent.join(&folder);
+        if dir.try_exists().map_err(local)? {
+            return Err(local("destination directory already exists"));
+        }
+        let mut document = Document {
+            root,
+            paths: Vec::new(),
+        };
+        let mut files = Vec::new();
+        for (i, (name, zone)) in domains.into_iter().enumerate() {
+            let filename = if name.len() > 250 {
+                format!("domain-{}.toml", i + 1)
+            } else {
+                format!("{name}.toml")
+            };
+            document.paths.push(format!("{folder}/{filename}"));
+            let part = DomainFile {
+                domains: Map::from([(name, zone)]),
+            };
+            files.push((dir.join(filename), part.render().map_err(invalid)?));
+        }
+        let text = document.render().map_err(invalid)?;
+        Document::parse(&text).map_err(invalid)?;
+        let backup = format!(
+            ".mailops/{}.before-split.toml",
+            self.root.file_name().unwrap().to_string_lossy()
+        );
+        let summary =
+            json!({"domain_files":files.len(),"directory":folder,"backup":backup,"written":yes});
+        if !yes {
+            return Ok(summary);
+        }
+        // Keep ownership and journal data in place. Publish the root last.
+        let _lock = Store::open(&self.root).map_err(local)?;
+        save(&parent.join(backup), self.original.as_bytes(), false).map_err(local)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(local)?;
+        for (path, body) in files {
+            save(&path, body.as_bytes(), false).map_err(local)?
+        }
+        let staged = Self::read(self.root.clone(), text.clone()).map_err(invalid)?;
+        if staged.resolved().map_err(invalid)? != self.document.root
+            || fs::read_to_string(&self.root).map_err(local)? != self.original
+        {
+            return Err(local(
+                "configuration changed during split; original root preserved",
+            ));
+        }
+        save(&self.root, text.as_bytes(), true).map_err(local)?;
+        Ok(summary)
+    }
+}

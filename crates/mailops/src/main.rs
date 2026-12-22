@@ -2,6 +2,7 @@ mod activity;
 mod apply;
 mod audit;
 mod completions;
+mod config;
 mod demo;
 mod dns;
 mod doctor;
@@ -53,6 +54,11 @@ enum Command {
     /// Print a completion script for a shell.
     Completions {
         shell: completions::Target,
+    },
+    /// Organize local configuration without accessing providers.
+    Config {
+        #[command(subcommand)]
+        command: config::ConfigCommand,
     },
     Init,
     Validate,
@@ -266,9 +272,15 @@ async fn run(cli: &Cli) -> Outcome {
         }
         _ => {}
     }
-    let config =
-        Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
+    let files = config::Files::load(&cli.config)?;
+    let config = files.resolved().map_err(invalid)?;
     config.validate(resolve).map_err(invalid)?;
+    if let Command::Config {
+        command: config::ConfigCommand::Split { yes },
+    } = cli.command
+    {
+        return files.split(yes);
+    }
     if let Command::State { command } = &cli.command {
         return storage::transfer(&cli.config, &config, command).map_err(local);
     }
@@ -291,15 +303,7 @@ async fn run(cli: &Cli) -> Outcome {
         return Ok(json!("configuration valid"));
     }
     if let Command::Fmt { check } = cli.command {
-        let data = config.render().map_err(invalid)?;
-        if check {
-            if data != fs::read_to_string(&cli.config).map_err(local)? {
-                return Err(invalid("configuration needs formatting".into()));
-            }
-        } else {
-            save(&cli.config, data.as_bytes(), true).map_err(local)?
-        }
-        return Ok(json!("configuration formatted"));
+        return files.format(check);
     }
     if matches!(
         cli.command,
