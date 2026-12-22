@@ -6,3 +6,4 @@ mailops.toml
 *.plan
 *.plan.json
 .env*
+*.mailops-backup

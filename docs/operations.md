@@ -110,3 +110,9 @@ Review every change in the plan before running `mailops apply reviewed.plan --ye
 ## Account diagnostics
 
 Before import, try `mailops doctor --provider simplelogin` or supply another provider type. This mode ignores local TOML and accepts the same --base-url and --api-key-env overrides as import. It never creates a file. Run `mailops doctor --offline` to validate a configuration without reading credentials or executing helpers. Run `mailops doctor` on trusted settings to attempt read-only discovery for each account. This may read the entire account and consume API quota. It never tests writes. The report includes account labels, provider types and credential variable names. Review it before sharing. Invalid settings exit 2. A failed client or inventory probe exits 3 after checking the other accounts. Add --json for scripts.
+
+## State backup and restore
+
+Stop concurrent writers and run `mailops state backup /private/path/site.mailops-backup`. The destination must be new. The file contains private plaintext ownership IDs, account settings and the journal. Store it encrypted outside the repository. It contains no resolved credentials. Keep a separate copy of the matching TOML. Add *.mailops-backup to the private repository's ignore rules.
+
+To restore, place the matching TOML in a fresh private directory. Verify the backup source and freshness independently. Restrict the backup to mode 0600. Run `mailops state restore /private/path/site.mailops-backup --yes` there. Both commands are offline. Restore requires matching provider settings, refuses to overwrite existing state and advances the ownership revision. Discard old plans. Inspect status and drift before resuming. An old backup cannot know about later operations. Independently check the remote account before resolving uncertainty. The backup never rolls back remote changes.

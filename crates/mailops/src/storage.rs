@@ -131,3 +131,85 @@ impl Store {
         save(&self.path, &serde_json::to_vec_pretty(&self.state)?, true)
     }
 }
+
+#[derive(clap::Subcommand)]
+pub enum StateCommand {
+    /// Write a private snapshot to a new file.
+    Backup { file: PathBuf },
+    /// Restore a trusted backup only when the active state file is absent.
+    Restore {
+        file: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backup {
+    version: u32,
+    providers: mailops_core::provider::Map<mailops_core::Account>,
+    state: State,
+}
+
+pub fn transfer(
+    path: &Path,
+    config: &mailops_core::Config,
+    command: &StateCommand,
+) -> Io<serde_json::Value> {
+    if matches!(command, StateCommand::Restore { yes: false, .. }) {
+        return Err(io::Error::other(
+            "verify the backup and pass --yes to restore",
+        ));
+    }
+    let store = Store::open(path)?;
+    let (operation, state) = match command {
+        StateCommand::Backup { file } => {
+            if !store.path.is_file() {
+                return Err(io::Error::other("no local state to back up"));
+            }
+            let backup = Backup {
+                version: 1,
+                providers: config.providers.clone(),
+                state: store.state,
+            };
+            save(file, &serde_json::to_vec_pretty(&backup)?, false)?;
+            ("backup", backup.state)
+        }
+        StateCommand::Restore { file, .. } => {
+            if store.path.try_exists()? {
+                return Err(io::Error::other(
+                    "active state exists; restore into a fresh directory",
+                ));
+            }
+            let meta = file.symlink_metadata()?;
+            if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::other("expected private backup (0600)"));
+            }
+            let backup: Backup = serde_json::from_slice(&fs::read(file)?)
+                .map_err(|_| io::Error::other("invalid MailOps backup"))?;
+            if backup.version != 1 || backup.providers != config.providers {
+                return Err(io::Error::other(
+                    "backup version or provider settings mismatch",
+                ));
+            }
+            let mut state = backup.state;
+            // A restored copy must reject plans from the original timeline, including
+            // those saved after the backup was taken.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(io::Error::other)?;
+            let epoch = u64::try_from(now.as_nanos()).map_err(io::Error::other)?;
+            state.ownership_revision = epoch.max(
+                state
+                    .ownership_revision
+                    .checked_add(1)
+                    .ok_or_else(|| io::Error::other("ownership revision overflow"))?,
+            );
+            save(&store.path, &serde_json::to_vec_pretty(&state)?, false)?;
+            ("restore", state)
+        }
+    };
+    Ok(
+        serde_json::json!({"operation":operation,"managed":state.managed.len(),"journal_entries":state.journal.len(),"uncertain":state.journal.iter().filter(|e|e.status=="uncertain").count()}),
+    )
+}

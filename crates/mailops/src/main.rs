@@ -90,6 +90,11 @@ enum Command {
         out: Option<PathBuf>,
     },
     Status,
+    /// Copy or recover private ownership and journal data offline.
+    State {
+        #[command(subcommand)]
+        command: storage::StateCommand,
+    },
     Drift,
     /// Apply only the reviewed file, after re-reading the provider.
     Apply {
@@ -259,6 +264,9 @@ async fn run(cli: &Cli) -> Outcome {
     let config =
         Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
     config.validate(resolve).map_err(invalid)?;
+    if let Command::State { command } = &cli.command {
+        return storage::transfer(&cli.config, &config, command).map_err(local);
+    }
     if let Command::Doctor { offline, .. } = cli.command {
         return Ok(doctor::run(&config, offline).await);
     }

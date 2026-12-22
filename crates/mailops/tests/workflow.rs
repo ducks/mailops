@@ -1404,3 +1404,36 @@ fn offline_demo_converges_then_detects_external_change() {
     assert_eq!(v["external_drift"][0]["after"]["enabled"], true);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn state_backup_restores_offline_and_preserves_uncertainty() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture("http://127.0.0.1:1");
+    let root = dir.path().join(".mailops");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let state = root.join("mailops.toml.json");
+    let alias = serde_json::json!({"id":"3","enabled":true,"description":"test","mailboxes":["personal@example.com"]});
+    let original = serde_json::json!({"managed":{(KEY):{"account":"simplelogin","id":"3","settings":{"type":"simplelogin","api_key_env":"SIMPLELOGIN_API_KEY","base_url":"http://127.0.0.1:1"}}},"ownership_revision":42,"journal":[{"status":"uncertain","action":{"account":"simplelogin","resource":KEY,"operation":"toggle","before":alias,"after":alias}}]});
+    std::fs::write(&state, original.to_string()).unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let backup = ["state", "backup", "safe.mailops-backup"];
+    let restore = ["state", "restore", "safe.mailops-backup", "--yes"];
+    assert!(run(&dir, &backup).status.success());
+    assert!(!run(&dir, &backup).status.success());
+    let file = dir.path().join(backup[2]);
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains(SECRET));
+    assert!(!run(&dir, &restore).status.success());
+    std::fs::remove_file(&state).unwrap();
+    assert!(!run(&dir, &restore[..3]).status.success());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!run(&dir, &restore).status.success());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(run(&dir, &restore).status.success());
+    let recovered: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(state).unwrap()).unwrap();
+    assert_eq!(recovered["managed"], original["managed"]);
+    assert_eq!(recovered["journal"], original["journal"]);
+    assert_ne!(recovered["ownership_revision"], 42);
+}
