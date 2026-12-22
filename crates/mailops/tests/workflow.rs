@@ -1484,3 +1484,104 @@ fn vanished_import_never_proposes_implicit_recreation() {
     );
     h.join().unwrap();
 }
+
+#[test]
+fn split_preserves_root_state_saved_plan_and_formatting() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut script = manage_then_observe(1);
+    script.extend(snapshot(ALIAS));
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    let root = dir.path().join("mailops.toml");
+    let original = std::fs::read(&root).unwrap();
+    assert!(run(&dir, &["manage", KEY]).status.success());
+    assert!(
+        run(&dir, &["plan", "--out", "review.plan"])
+            .status
+            .success()
+    );
+    let state = dir.path().join(".mailops/mailops.toml.json");
+    let saved = std::fs::read(&state).unwrap();
+    let folder = dir.path().join("mailops.d");
+    assert!(run(&dir, &["config", "split"]).status.success());
+    assert!(!folder.exists());
+    assert_eq!(std::fs::read(&root).unwrap(), original);
+    let split = run(&dir, &["config", "split", "--yes"]);
+    assert!(split.status.success(), "{split:?}");
+    assert_eq!(
+        std::fs::read(dir.path().join(".mailops/mailops.toml.before-split.toml")).unwrap(),
+        original
+    );
+    let part = folder.join("mail.example.org.toml");
+    assert_eq!(part.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        folder.metadata().unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert!(run(&dir, &["fmt", "--check"]).status.success());
+    let mut body = std::fs::read_to_string(&part).unwrap();
+    body.push_str("\n# extra comment\n");
+    std::fs::write(&part, body).unwrap();
+    assert!(!run(&dir, &["fmt", "--check"]).status.success());
+    assert!(run(&dir, &["fmt"]).status.success());
+    assert!(run(&dir, &["fmt", "--check"]).status.success());
+    assert!(!run(&dir, &["config", "split", "--yes"]).status.success());
+    assert_eq!(saved, std::fs::read(state).unwrap());
+    let applied = run(&dir, &["apply", "review.plan", "--yes"]);
+    assert!(applied.status.success(), "{applied:?}");
+    h.join().unwrap();
+}
+
+#[test]
+fn include_paths_and_duplicates_fail_closed() {
+    let dir = fixture("http://127.0.0.1:1");
+    let root = dir.path().join("mailops.toml");
+    let domain = dir.path().join("zone.toml");
+    let write =
+        |list: &str| std::fs::write(&root, format!("include = [{list}]\n{EXAMPLE}")).unwrap();
+    std::fs::write(
+        &domain,
+        "[domains.'second.example.org']\nprovider='simplelogin'\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&domain, dir.path().join("link.toml")).unwrap();
+    for list in [
+        "'../zone.toml'",
+        "'/zone.toml'",
+        "'missing.toml'",
+        "'zone.toml','zone.toml'",
+        "'link.toml'",
+        "'mailops.toml'",
+        "'.mailops/private.toml'",
+    ] {
+        write(list);
+        assert_eq!(run(&dir, &["validate"]).status.code(), Some(2), "{list}");
+    }
+    write("'zone.toml'");
+    assert!(run(&dir, &["validate"]).status.success());
+    for content in [
+        "[domains.'mail.example.org']\nprovider='simplelogin'",
+        "include=['zone.toml']",
+        "[providers.test]\ntype='simplelogin'",
+        "[domains.'second.example.org']\nprovider='missing'",
+        "[domains.'second.example.org']\nprovider='simplelogin'\ninvalid=true",
+    ] {
+        std::fs::write(&domain, content).unwrap();
+        assert_eq!(run(&dir, &["validate"]).status.code(), Some(2));
+    }
+}
+#[test]
+fn split_never_replaces_existing_files() {
+    let dir = fixture("http://127.0.0.1:1");
+    let root = dir.path().join("mailops.toml");
+    let original = std::fs::read(&root).unwrap();
+    let dest = dir.path().join("mailops.d");
+    std::fs::create_dir(&dest).unwrap();
+    std::fs::write(dest.join("existing"), "keep").unwrap();
+    assert!(!run(&dir, &["config", "split", "--yes"]).status.success());
+    assert_eq!(std::fs::read(&root).unwrap(), original);
+    assert_eq!(
+        std::fs::read_to_string(dest.join("existing")).unwrap(),
+        "keep"
+    );
+}

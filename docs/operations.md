@@ -2,7 +2,7 @@
 
 ## Configuration v1
 
-Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state. Use version = 1. Unknown fields, unresolved or repeated destinations, duplicate addresses and cross-account references fail validation. Use lowercase ASCII domain names, punycode for international domains, and lowercase unquoted email local parts. Quote TOML keys containing dots. Mailbox comparisons are case-insensitive. Account and mailbox labels use ASCII letters, digits, underscores and hyphens.
+Start with examples/inspect.toml. A single UTF-8 TOML file or a root file with explicit domain includes defines desired state. Use version = 1. Unknown fields, unresolved or repeated destinations, duplicate addresses and cross-account references fail validation. Use lowercase ASCII domain names, punycode for international domains, and lowercase unquoted email local parts. Quote TOML keys containing dots. Mailbox comparisons are case-insensitive. Account and mailbox labels use ASCII letters, digits, underscores and hyphens.
 
 - Each providers.NAME needs a supported type and api_key_env naming a variable. See docs/addyio.md, docs/cloudflare.md and docs/stalwart.md for endpoint formats and limitations. For SimpleLogin, type = "simplelogin" and optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
 - Each mailboxes.NAME has provider and address. These are references to existing mailboxes. Verify them in the dashboard first. New routing to unverified destinations is blocked.
@@ -10,7 +10,24 @@ Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state.
 - Each nested aliases.NAME requires enabled and a nonempty mailboxes array. description maps to the note. Omission leaves an existing note untouched. An empty string clears it. Import normalizes null notes to empty strings. Routes are treated as sets.
 - fmt rewrites normalized TOML and removes comments. fmt --check compares without writing. Back up hand-written files first. validate is offline. Remote quota, verification, provider policy and available suffixes are checked during planning or apply and can change.
 
-Use one file per environment. Multi-file merging is deferred. Import creates box_ID references, preserves supported alias properties and reports omitted settings. Unselected addresses may still be visible in provider responses and private plan snapshots. Only single domain defaults are modeled. PGP, pinning, display names, activity, reverse aliases, random prefixes and provider-specific policies are outside reconciliation. Import does not transfer those settings.
+Use a separate root per environment. Import creates box_ID references, preserves supported alias properties and reports omitted settings. Unselected addresses may still be visible in provider responses and private plan snapshots. Only single domain defaults are modeled. PGP, pinning, display names, activity, reverse aliases, random prefixes and provider-specific policies are outside reconciliation. Import does not transfer those settings.
+
+## Split configuration by domain
+
+The default is a single file. Run `mailops config split` to preview a split without reading credentials or contacting providers. Run `mailops config split --yes` to write it. With `--config work.toml` the directory is work.d. Use a private, trusted directory. The tool normalizes TOML and removes comments. Stop concurrent edits first.
+
+The original stays in .mailops/mailops.toml.before-split.toml for the default filename. Split refuses an existing output directory or backup. It writes private files, compares the reloaded configuration with the original, then replaces the root atomically. If staging fails, the root is unchanged. Inspect and move aside leftover files before retrying.
+
+The root keeps the version, accounts, mailboxes and identity assertions. Put include before the first table. For example, a root may begin with these lines.
+
+```toml
+version = 1
+include = ["mailops.d/example.org.toml", "mailops.d/example.net.toml"]
+```
+
+Each listed file contains one or more complete domains under the same domains tables as a single-file config. Inline domains can coexist with includes. A domain can appear only once. Nested includes, glob expansion, absolute paths, hidden paths, parent traversal and symlinked includes are unsupported. Relative paths resolve beside the canonical root, independent of the working directory. A missing file fails validation. Unlisted files have no effect.
+
+All commands load the same resolved configuration. Formatting operates on the root and each include separately. A layout-only split preserves managed bindings, journal and reviewed plan contents. To undo the split, restore the original root from the backup after accounting for any subsequent edits. Unlisted files are then inert. In your private config repository track the root and its referenced files together, never .mailops/. Older binaries reject the include key. Use a split-aware version for CI too.
 
 ## Directory and settings assertions
 

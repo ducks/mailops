@@ -1,3 +1,7 @@
+# 20261222.0.4 — unreleased
+
+Add explicit domain includes and an offline config split command with backup and read-back verification.
+
 # 20261222.0.3 — unreleased
 
 Add account diagnostics, offline demo, private state backup and restore, and five shell completion generators. Alias creation now requires create_if_missing = true, including for older hand-written declarations. Missing managed aliases always remain conflicts.
