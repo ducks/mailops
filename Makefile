@@ -14,6 +14,7 @@ check: lint test demo
 build:
 	cargo build --release --locked --offline --workspace
 demo:
+	cargo run --locked --offline --quiet -- demo
 	cargo run --locked --offline --quiet -- --config examples/inspect.toml validate
 	cargo run --locked --offline --quiet -- dns records mail.example.org --file examples/dns.json
 clean:

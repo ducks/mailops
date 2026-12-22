@@ -13,7 +13,7 @@ cargo test --locked --offline --test workflow description_edit_sends_only_note_a
 make check
 ```
 
-The demo validates examples/inspect.toml and renders synthetic DNS records. The focused test starts a loopback server and runs the CLI in a temporary directory. It checks that apply without approval fails, an approved description edit sends one PATCH containing only the note, and drift clears. The workflow tests need permission to bind a local TCP port. For a recorded walkthrough, run `asciinema play docs/demo.cast` if asciinema is installed.
+The demo validates examples/inspect.toml and renders synthetic DNS records. The focused test starts a loopback server and runs the CLI in a temporary directory. It checks that apply without approval fails, an approved description edit sends one PATCH containing only the note, and drift clears. The workflow tests need permission to bind a local TCP port. For a recorded walkthrough, run `asciinema play docs/demo.cast` if asciinema is installed. Regenerate the README animation and cast from the actual offline command with `python3 scripts/record-demo.py` using Pillow and Noto Sans Mono. The recording script only runs `mailops demo`.
 
 ## Trace one change
 

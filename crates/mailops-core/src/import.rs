@@ -99,6 +99,7 @@ pub fn import(
         z.aliases.insert(
             l.into(),
             Route {
+                create_if_missing: false,
                 enabled: a.enabled,
                 description: (caps.description != Support::Unsupported)
                     .then(|| a.description.clone()),

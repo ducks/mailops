@@ -1,3 +1,7 @@
+# 20261222.0.3 — unreleased
+
+Add account diagnostics, offline demo, private state backup and restore, and five shell completion generators. Alias creation now requires create_if_missing = true, including for older hand-written declarations. Missing managed aliases always remain conflicts.
+
 # 20261222.0.2 — unreleased
 
 Consolidate the workspace into mailops, mailops-core and mailops-provider. Move SimpleLogin alongside the other adapters. Add offline archive and installation checks and a manual crates.io release workflow.

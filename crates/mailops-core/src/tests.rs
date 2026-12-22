@@ -84,7 +84,14 @@ fn fixture() -> Map<Snapshot> {
 }
 #[tokio::test]
 async fn deterministic_create_converges_without_touching_dynamic_aliases() {
-    let c = config();
+    let mut c = config();
+    c.domains
+        .get_mut(DOMAIN)
+        .unwrap()
+        .aliases
+        .get_mut("hello")
+        .unwrap()
+        .create_if_missing = true;
     let mut s = fixture();
     let p = plan(&c, &s, &Managed::new(), caps).unwrap();
     assert_eq!(p, plan(&c, &s, &Managed::new(), caps).unwrap());

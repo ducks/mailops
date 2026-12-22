@@ -385,6 +385,9 @@ fn create_uses_exact_signed_suffix_and_persists_ownership() {
     replies.extend(bulk_one(ALIAS, true));
     let (url, h) = server(replies);
     let dir = fixture(&url);
+    let path = dir.path().join("mailops.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, format!("{config}\ncreate_if_missing = true\n")).unwrap();
     assert!(run(&dir, &["plan", "--out", "new.plan"]).status.success());
     let o = run(&dir, &["apply", "new.plan", "--yes"]);
     assert!(o.status.success(), "{o:?}");
@@ -1336,4 +1339,148 @@ fn identity_assertions_are_provider_specific_and_unique() {
         .unwrap();
         assert_eq!(run(&dir, &["validate"]).status.success(), valid);
     }
+}
+
+#[test]
+fn doctor_before_import_is_read_only() {
+    let dir = TempDir::new().unwrap();
+    let (url, h) = server(bulk_one(ALIAS, false));
+    let o = run(
+        &dir,
+        &[
+            "doctor",
+            "--provider",
+            "simplelogin",
+            "--base-url",
+            &url,
+            "--json",
+        ],
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(!String::from_utf8_lossy(&o.stdout).contains('@'));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    h.join().unwrap();
+}
+
+#[test]
+fn doctor_reports_every_account_without_exporting_inventory() {
+    let (url, h) = server(bulk_one(ALIAS, false));
+    let dir = fixture(&url);
+    let path = dir.path().join("mailops.toml");
+    let mut config = std::fs::read_to_string(&path).unwrap();
+    config.push_str(
+        "\n[providers.absent]\ntype='simplelogin'\napi_key_env='MAILOPS_TEST_UNSET_90428'\n",
+    );
+    std::fs::write(path, config).unwrap();
+    assert!(run(&dir, &["doctor", "--offline"]).status.success());
+    let o = run(&dir, &["doctor", "--json"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(!String::from_utf8_lossy(&o.stdout).contains('@'));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["accounts"]["simplelogin"]["status"], "inventory readable");
+    assert_eq!(v["ok"], false);
+    assert!(!dir.path().join(".mailops").exists());
+    h.join().unwrap();
+}
+#[test]
+fn doctor_redacts_failed_probes() {
+    let (url, h) = server(vec![("GET /api/v2/mailboxes", 403, SECRET.into())]);
+    let dir = fixture(&url);
+    assert_eq!(run(&dir, &["doctor"]).status.code(), Some(3));
+    h.join().unwrap();
+}
+
+#[test]
+fn offline_demo_converges_then_detects_external_change() {
+    let dir = TempDir::new().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+        .current_dir(dir.path())
+        .env_clear()
+        .args(["demo", "--json"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["completed"], 1);
+    assert_eq!(v["converged"], true);
+    assert_eq!(v["external_drift"][0]["operation"], "toggle");
+    assert_eq!(v["external_drift"][0]["after"]["enabled"], true);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn state_backup_restores_offline_and_preserves_uncertainty() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture("http://127.0.0.1:1");
+    let root = dir.path().join(".mailops");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let state = root.join("mailops.toml.json");
+    let alias = serde_json::json!({"id":"3","enabled":true,"description":"test","mailboxes":["personal@example.com"]});
+    let original = serde_json::json!({"managed":{(KEY):{"account":"simplelogin","id":"3","settings":{"type":"simplelogin","api_key_env":"SIMPLELOGIN_API_KEY","base_url":"http://127.0.0.1:1"}}},"ownership_revision":42,"journal":[{"status":"uncertain","action":{"account":"simplelogin","resource":KEY,"operation":"toggle","before":alias,"after":alias}}]});
+    std::fs::write(&state, original.to_string()).unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let backup = ["state", "backup", "safe.mailops-backup"];
+    let restore = ["state", "restore", "safe.mailops-backup", "--yes"];
+    assert!(run(&dir, &backup).status.success());
+    assert!(!run(&dir, &backup).status.success());
+    let file = dir.path().join(backup[2]);
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains(SECRET));
+    assert!(!run(&dir, &restore).status.success());
+    std::fs::remove_file(&state).unwrap();
+    assert!(!run(&dir, &restore[..3]).status.success());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!run(&dir, &restore).status.success());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(run(&dir, &restore).status.success());
+    let recovered: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(state).unwrap()).unwrap();
+    assert_eq!(recovered["managed"], original["managed"]);
+    assert_eq!(recovered["journal"], original["journal"]);
+    assert_ne!(recovered["ownership_revision"], 42);
+}
+
+#[test]
+fn completions_are_offline_and_cover_all_shells() {
+    let dir = TempDir::new().unwrap();
+    for shell in ["bash", "zsh", "fish", "powershell", "nushell", "nu"] {
+        let o = run(&dir, &["completions", shell]);
+        assert!(o.status.success(), "{shell} {o:?}");
+        let script = String::from_utf8(o.stdout).unwrap();
+        assert!(
+            script.contains("mailops") && script.contains("doctor") && script.contains("restore"),
+            "{shell}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn vanished_import_never_proposes_implicit_recreation() {
+    let mut script = bulk_one(ALIAS, false);
+    let mut empty = snapshot("");
+    empty.pop();
+    script.extend(empty);
+    let (url, h) = server(script);
+    let dir = TempDir::new().unwrap();
+    assert!(
+        run(
+            &dir,
+            &["import", "--provider", "simplelogin", "--base-url", &url]
+        )
+        .status
+        .success()
+    );
+    let o = run(&dir, &["plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let plan: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(plan["actions"], serde_json::json!([]));
+    assert!(
+        plan["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("declared alias missing")
+    );
+    h.join().unwrap();
 }

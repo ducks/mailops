@@ -6,21 +6,29 @@ MailOps compares a versioned TOML file with provider inventory and locally manag
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
-| Provider type | Default credential variable | Supported workflow | Setup |
-| --- | --- | --- | --- |
-| simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md |
-| addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md |
-| cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md |
-| stalwart | `STALWART_API_TOKEN` | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md |
-| fastmail | `FASTMAIL_API_TOKEN` | Read-only Masked Email identities and lifecycle state | docs/identities.md |
-| google-workspace | `GOOGLE_WORKSPACE_ACCESS_TOKEN` | Read-only directory users, status and assigned aliases | docs/identities.md |
-| gmail | `GMAIL_ACCESS_TOKEN` | Read-only send-as and forwarding settings | docs/identities.md |
-| microsoft365 | `MICROSOFT365_ACCESS_TOKEN` | Read-only Graph users and SMTP assignments | docs/identities.md |
-| proton | `PROTON_SCIM_TOKEN` | Read-only organization SCIM users | docs/identities.md |
+![Offline MailOps demo importing one synthetic alias, reviewing its route, verifying a simulated apply and detecting drift](docs/demo.gif)
 
-Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. The newer adapters are experimental and tested with offline fixtures. Read-only differences block apply.
+Try `mailops demo` without an account. A text walkthrough is available in [Try it offline](#try-it-offline).
 
-For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
+## Provider maturity
+
+All adapters have offline fixture tests. Live evidence below describes specific checks performed on a real account. It does not establish that every endpoint, subscription or self-hosted version works. Treat fixture-only support as experimental. Review the first import against your dashboard.
+
+| Provider type | Default credential variable | Supported workflow | Setup | Live evidence |
+| --- | --- | --- | --- | --- |
+| simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md | Import, description edit, drift and restoration |
+| addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md | Fixture only |
+| cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md | Fixture only |
+| stalwart | `STALWART_API_TOKEN` | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md | Fixture only |
+| fastmail | `FASTMAIL_API_TOKEN` | Read-only Masked Email identities and lifecycle state | docs/identities.md | Fixture only |
+| google-workspace | `GOOGLE_WORKSPACE_ACCESS_TOKEN` | Read-only directory users, status and assigned aliases | docs/identities.md | Fixture only |
+| gmail | `GMAIL_ACCESS_TOKEN` | Read-only send-as and forwarding settings | docs/identities.md | Fixture only |
+| microsoft365 | `MICROSOFT365_ACCESS_TOKEN` | Read-only Graph users and SMTP assignments | docs/identities.md | Fixture only |
+| proton | `PROTON_SCIM_TOKEN` | Read-only organization SCIM users | docs/identities.md | Fixture only |
+
+Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. Read-only differences block apply.
+
+See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offline walkthrough and a map of the code.
 
 ## Install
 
@@ -38,6 +46,10 @@ mailops --help
 Or use Nix with flakes enabled. Run `nix run . -- providers`, `nix develop`, `nix build` or `nix flake check`. Linux x86-64 and ARM64 outputs are defined. No NixOS installation is required. DNS queries use dig.
 
 For an offline tour after dependency setup, run `make demo`. The example uses reserved domains. `cargo test --locked --offline --test workflow` rehearses provider operations on loopback.
+
+## Try it offline
+
+Run `mailops demo` from any directory. It imports a synthetic account into memory, manages one address, changes its routing, verifies the simulated update and detects an external change. No credentials, network or files are used. Add `--json` to inspect the actions. After configuring an account, use `mailops doctor --offline` to check the file or `mailops doctor` to probe read access.
 
 ## Import a SimpleLogin account
 
@@ -90,3 +102,11 @@ Use `mailops aliases list`, `mailops domains list`, `mailops mailboxes list`, `m
 Run `mailops audit` for counts across all visible resources, including aliases outside the desired configuration. Use `--details` for addresses or `--json` for machine-readable findings. Keep detailed reports private. The audit reads provider inventory without touching ownership or the journal. Findings are advisory and exit successfully. Use `drift` for a CI gate.
 
 SimpleLogin uses bulk discovery. Add `--activity-days 7` for a separate paginated lookup. Missing history means last use is unknown. Events normally expire after 14 days. An empty explicit route may inherit defaults. Unknown verification includes providers that cannot report verification.
+
+For vulnerability reports, follow SECURITY.md. Keep live account details out of public issues.
+
+## Shell completion
+
+Run `mailops completions nushell | save -f mailops.nu` in Nushell. Then run `source mailops.nu` as a separate command. For persistent completion, keep the generated file beside config.nu and source it there. Regenerate after upgrades.
+
+For Bash, run `source <(mailops completions bash)`. For Zsh, write `mailops completions zsh` output to a file named _mailops on fpath before compinit. For Fish, run `mailops completions fish | source`. For PowerShell, save `mailops completions powershell` to mailops.ps1 and dot-source the reviewed file. Generation is offline and reads no configuration.

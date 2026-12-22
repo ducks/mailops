@@ -62,9 +62,18 @@ mailops unmanage hello@mail.example.org
 - Unmanage removes only the named binding. It works without credentials and preserves journal history, TOML and all remote resources. Domain and alias ownership are independent. You can release an existing binding after removing the declaration if the remaining configuration is valid.
 - Repeating either command for a declared resource already in the requested state reports `changed: false` in JSON. A real ownership change invalidates saved plans even if you later bind the same ID again. Resolve any uncertain operation on the resource before changing ownership.
 
-An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If the alias disappears remotely while its declaration remains, a future plan can propose creation. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
+An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If it disappears, MailOps reports a conflict by default. This applies to old imports too. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
 
-Adding a new enabled alias proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
+To request a new address, set create_if_missing = true on the individual alias and review the creation plan. Omission defaults to false. Import never opts in. Earlier hand-written configurations that relied on implicit creation need this setting for each intended new alias. Remove the flag after creation to avoid a future proposal if you later release ownership. Missing managed aliases always block apply, even with this flag.
+
+```toml
+[domains."mail.example.org".aliases.research]
+enabled = true
+mailboxes = ["personal"]
+create_if_missing = true
+```
+
+SimpleLogin proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
 
 A missing managed alias or changed remote ID is a conflict. Removal from TOML never means deletion. Restore any accidentally removed declaration before applying. Leave dynamic aliases undeclared to preserve them. An address conflict cannot silently transfer ownership. New domains and mailboxes require out-of-band setup and verification. Catch-all activation requires managing the domain, declaring a verified default and approving the saved plan. It may route mail for every unknown address. Review this separately.
 
@@ -106,3 +115,17 @@ Records renders proposed zone lines offline. Check queries only supplied names a
 A second account is optional. SimpleLogin, addy.io and Cloudflare inventory use GET requests. Stalwart sends read-only JMAP queries and object lookups via POST. Manage reads the provider and updates local ownership. Unmanage runs offline. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
 
 Review every change in the plan before running `mailops apply reviewed.plan --yes`. Approval covers the whole plan. Verify the result with `mailops drift` and the provider dashboard.
+
+## Account diagnostics
+
+Before import, try `mailops doctor --provider simplelogin` or supply another provider type. This mode ignores local TOML and accepts the same --base-url and --api-key-env overrides as import. It never creates a file. Run `mailops doctor --offline` to validate a configuration without reading credentials or executing helpers. Run `mailops doctor` on trusted settings to attempt read-only discovery for each account. This may read the entire account and consume API quota. It never tests writes. The report includes account labels, provider types and credential variable names. Review it before sharing. Invalid settings exit 2. A failed client or inventory probe exits 3 after checking the other accounts. Add --json for scripts.
+
+## State backup and restore
+
+Stop concurrent writers and run `mailops state backup /private/path/site.mailops-backup`. The destination must be new. The file contains private plaintext ownership IDs, account settings and the journal. Store it encrypted outside the repository. It contains no resolved credentials. Keep a separate copy of the matching TOML. Add *.mailops-backup to the private repository's ignore rules.
+
+To restore, place the matching TOML in a fresh private directory. Verify the backup source and freshness independently. Restrict the backup to mode 0600. Run `mailops state restore /private/path/site.mailops-backup --yes` there. Both commands are offline. Restore requires matching provider settings, refuses to overwrite existing state and advances the ownership revision. Discard old plans. Inspect status and drift before resuming. An old backup cannot know about later operations. Independently check the remote account before resolving uncertainty. The backup never rolls back remote changes.
+
+## Recording provider maturity
+
+See the README provider table for the difference between implemented capabilities and live evidence. A successful doctor probe verifies inventory access for one credential. A clean import and plan test round-trip coverage. A write requires separate evidence. Only test writes on resources you are authorized to change. Limit the initial trial to a reversible description edit, independently check the provider, restore the prior value, then confirm zero drift. Record capability, provider version if known and outcome without exposing account data.
