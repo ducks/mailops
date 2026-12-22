@@ -1,5 +1,5 @@
 use crate::http::{self, Http};
-use mailops_provider::{Support::*, *};
+use mailops_core::provider::{Support::*, *};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;

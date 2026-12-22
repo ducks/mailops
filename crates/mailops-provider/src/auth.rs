@@ -1,7 +1,7 @@
 //! Only the operator environment can configure an executable. No shell, arguments
 //! or token cache are read from the project or from saved plans.
 use mailops_core::Account;
-use mailops_provider::{Map, Result};
+use mailops_core::provider::{Map, Result};
 use serde::Deserialize;
 use std::process::{Command, Stdio};
 

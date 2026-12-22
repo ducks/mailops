@@ -1,6 +1,6 @@
-.PHONY: help setup fmt format lint test check build demo clean install release-check release
+.PHONY: help setup fmt format lint test check build demo clean install package-check release-check release
 help:
-	@echo 'setup fmt lint test check build demo clean install release-check release'
+	@echo 'setup fmt lint test check build demo clean install package-check release-check release'
 setup:
 	cargo fetch --locked
 fmt format:
@@ -19,7 +19,9 @@ demo:
 clean:
 	cargo clean --target-dir target
 install:
-	cargo install --locked --path crates/mailops-cli
+	cargo install --locked --path crates/mailops
+package-check:
+	sh scripts/check-packages.sh
 release-check: check build
 	target/release/mailops --version
 	target/release/mailops --config examples/inspect.toml validate

@@ -1,130 +1,117 @@
-//! Normalized data at the provider boundary. IDs are opaque within an account.
-mod identity;
-pub use identity::*;
-use serde::{Deserialize, Serialize};
-pub type Map<T> = std::collections::BTreeMap<String, T>;
-pub type Result<T> = std::result::Result<T, String>;
+//! Register each backend once. Forward optimized inventory methods as well as writes.
+use mailops_core::Account;
+use mailops_core::provider::*;
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Support {
-    Native,
-    ReadOnly,
-    ExternalVerification,
-    Unsupported,
-}
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct Capabilities {
-    pub read_only_identities: Option<IdentityScope>,
-    pub alias_activity: Support,
-    pub alias_create: Support,
-    pub disabled_create: Support,
-    pub routing: Support,
-    pub combined_alias_update: bool,
-    pub description: Support,
-    pub enabled: Support,
-    pub domains: Support,
-    pub mailboxes: Support,
-    pub catch_all: Support,
-    pub domain_routing: Support,
-    pub deletion: Support,
-}
-#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Snapshot {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub identities: Vec<Identity>,
-    pub aliases: Map<Alias>,
-    pub domains: Map<Domain>,
-    pub mailboxes: Map<Mailbox>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Alias {
-    pub id: String,
-    pub enabled: bool,
-    pub description: String,
-    pub mailboxes: Vec<String>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Domain {
-    pub id: String,
-    pub verified: bool,
-    pub catch_all: bool,
-    pub mailboxes: Vec<String>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Mailbox {
-    pub id: String,
-    pub verified: bool,
-}
+mod addyio;
+mod auth;
+mod cloudflare;
+mod directory;
+mod fastmail;
+mod gmail;
+pub mod http;
+mod microsoft365;
+mod proton;
+mod simplelogin;
+mod stalwart;
+mod workspace;
 
-/// Ephemeral inspection data in Unix seconds, excluded from reconciliation.
-#[derive(Debug, Clone, Copy)]
-pub struct AliasActivity {
-    pub enabled: bool,
-    pub created_at: u64,
-    pub last_activity: Option<u64>,
-}
+macro_rules! backends {
+    ($($name:literal, $module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
+        pub enum Backend { $($ty($module::$ty)),+ }
 
-#[allow(async_fn_in_trait)]
-pub trait Provider {
-    fn capabilities(&self) -> Capabilities;
-    async fn alias_activity(&self) -> Result<Map<AliasActivity>> {
-        Err("provider does not support alias activity".into())
-    }
-
-    /// Authoritative inventory with identifiers for planning and mutations.
-    async fn observe(&self) -> Result<Snapshot>;
-
-    /// Resolve a declared resource for adoption without taking ownership.
-    async fn lookup_id(&self, resource: &str) -> Result<Option<String>> {
-        let snapshot = self.observe().await?;
-        Ok(if resource.contains('@') {
-            snapshot.aliases.get(resource).map(|a| a.id.clone())
-        } else {
-            snapshot.domains.get(resource).map(|d| d.id.clone())
-        })
-    }
-
-    /// Inventory for review. All managed IDs must be independently verified.
-    async fn review(&self, _managed: &Map<String>, _declared: usize) -> Result<Snapshot> {
-        self.observe().await
-    }
-
-    /// Repeat the observation with the same identity coverage as the reviewed plan.
-    async fn refresh(&self, _expected: &Snapshot) -> Result<Snapshot> {
-        self.observe().await
-    }
-
-    /// Inventory for import and drift. Unmanaged aliases may have
-    /// empty IDs. Verify managed identities against the provider independently.
-    async fn discover(&self, _managed_aliases: &Map<String>) -> Result<Snapshot> {
-        self.observe().await
+        pub fn providers() -> Map<Capabilities> {
+            Map::from([$(($name.into(), $module::CAPS)),+])
+        }
+        pub fn defaults(kind: &str) -> Result<(&'static str,&'static str)> {
+            match kind {
+                $($name => Ok(($key, $warning)),)+
+                _ => Err("unsupported provider type".into()),
+            }
+        }
+        pub fn resolve(a: &Account) -> Result<Capabilities> {
+            match a.kind.as_str() {
+                $($name => {
+                    $module::endpoint(a.base_url.as_deref())?;
+                    Ok($module::CAPS)
+                },)+
+                _ => Err("unsupported provider type".into()),
+            }
+        }
+        pub fn client(a: &Account) -> Result<Backend> {
+            resolve(a)?;
+            let key = auth::token(a)?;
+            match a.kind.as_str() {
+                $($name => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
+                _ => Err("unsupported provider type".into()),
+            }
+        }
+        impl Provider for Backend {
+            fn capabilities(&self) -> Capabilities {
+                match self { $(Self::$ty(p) => p.capabilities()),+ }
+            }
+            async fn observe(&self) -> Result<Snapshot> {
+                match self { $(Self::$ty(p) => p.observe().await),+ }
+            }
+            async fn alias_activity(&self) -> Result<Map<AliasActivity>> {
+                match self { $(Self::$ty(p) => p.alias_activity().await),+ }
+            }
+            async fn lookup_id(&self, resource:&str) -> Result<Option<String>> {
+                match self { $(Self::$ty(p) => p.lookup_id(resource).await),+ }
+            }
+            async fn review(&self, managed:&Map<String>, declared:usize) -> Result<Snapshot> {
+                match self { $(Self::$ty(p) => p.review(managed,declared).await),+ }
+            }
+            async fn refresh(&self, expected:&Snapshot) -> Result<Snapshot> {
+                match self { $(Self::$ty(p) => p.refresh(expected).await),+ }
+            }
+            async fn discover(&self, managed:&Map<String>) -> Result<Snapshot> {
+                match self { $(Self::$ty(p) => p.discover(managed).await),+ }
+            }
+        }
+        impl Writer for Backend {
+            async fn preflight(&self, a:&Action) -> Result<()> {
+                match self { $(Self::$ty(p) => p.preflight(a).await),+ }
+            }
+            async fn execute(&self,a:&Action,s:&Snapshot) -> Result<Option<String>> {
+                match self { $(Self::$ty(p) => p.execute(a,s).await),+ }
+            }
+        }
     }
 }
+backends! {
+    "proton", proton => Proton, "PROTON_SCIM_TOKEN", "Organization SCIM users only. Active means provisioned. No native mailbox, personal address or forwarding inventory. Use SimpleLogin for linked hide-my-email aliases.";
+    "microsoft365", microsoft365 => Microsoft365, "MICROSOFT365_ACCESS_TOKEN", "Read-only Microsoft Graph SMTP assignments. Excludes users without SMTP addresses, groups, forwarding rules and non-SMTP proxies. Assigned addresses do not prove delivery.";
+    "gmail", gmail => Gmail, "GMAIL_ACCESS_TOKEN", "Read-only sending identities, forwarding destinations, automatic forwarding and filter targets. Filter conditions and incoming aliases are excluded.";
+    "google-workspace", workspace => Workspace, "GOOGLE_WORKSPACE_ACCESS_TOKEN", "Read-only user aliases and directory status. Enabled means assigned. Group aliases and actual delivery are outside this inventory.";
+    "fastmail", fastmail => Fastmail, "FASTMAIL_API_TOKEN", "Read-only Masked Email identities. Disabled addresses deliver to trash. Pending addresses can expire.";
+    "addyio", addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
+    "simplelogin", simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
+    "cloudflare", cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
+    "stalwart", stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
+}
 
-/// One remote mutation. No generic retry is safe for this interface.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case", tag = "operation")]
-pub enum Change {
-    Create { after: Alias },
-    Update { before: Alias, after: Alias },
-    Toggle { before: Alias, after: Alias },
-    ConfigureDomain { before: Domain, after: Domain },
-}
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Action {
-    pub account: String,
-    pub resource: String,
-    #[serde(flatten)]
-    pub change: Change,
-}
-#[allow(async_fn_in_trait)]
-pub trait Writer: Provider {
-    async fn preflight(&self, _action: &Action) -> Result<()> {
-        Err("read-only provider".into())
+const INSPECTION: Capabilities = Capabilities {
+    read_only_identities: None,
+    alias_activity: Support::Unsupported,
+    alias_create: Support::Unsupported,
+    disabled_create: Support::Unsupported,
+    routing: Support::Unsupported,
+    combined_alias_update: false,
+    description: Support::Unsupported,
+    enabled: Support::Unsupported,
+    domains: Support::Unsupported,
+    mailboxes: Support::Unsupported,
+    catch_all: Support::Unsupported,
+    domain_routing: Support::Unsupported,
+    deletion: Support::Unsupported,
+};
+
+fn checked(mut s: Snapshot) -> Result<Snapshot> {
+    s.identities.sort_by(|a, b| a.key().cmp(&b.key()));
+    if s.identities.iter().any(|i| !mailops_core::email(i.key().1))
+        || s.identities.windows(2).any(|a| a[0].key() == a[1].key())
+    {
+        return Err("invalid or duplicate provider identity".into());
     }
-    /// On creation return the assigned identifier.
-    async fn execute(&self, _action: &Action, _current: &Snapshot) -> Result<Option<String>> {
-        Err("read-only provider".into())
-    }
+    Ok(s)
 }

@@ -1,3 +1,7 @@
+# 20261222.0.2 — unreleased
+
+Consolidate the workspace into mailops, mailops-core and mailops-provider. Move SimpleLogin alongside the other adapters. Add offline archive and installation checks and a manual crates.io release workflow.
+
 # 20261222.0.1 — unreleased
 
 Add read-only account audits with opt-in activity checks. Support operator-managed OAuth and credential helpers. Import and compare read-only Fastmail, Google Workspace, Gmail, Microsoft 365 and Proton SCIM identities.

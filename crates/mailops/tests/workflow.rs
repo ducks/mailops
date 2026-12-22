@@ -9,7 +9,7 @@ use std::{
 use tempfile::TempDir;
 #[path = "providers/stalwart.rs"]
 mod stalwart;
-const EXAMPLE: &str = include_str!("../examples/inspect.toml");
+const EXAMPLE: &str = include_str!("inspect.toml");
 const BOXES: &str = r#"{"mailboxes":[{"id":1,"email":"personal@example.com","verified":true}]}"#;
 const DOMAINS: &str = r#"[{"id":4,"domain_name":"mail.example.org","catch_all":false,"is_verified":true,"mailboxes":[{"id":1,"email":"personal@example.com"}]}]"#;
 const ALIAS: &str = r#"{"id":3,"email":"hello@mail.example.org","enabled":true,"note":"General inquiries","mailboxes":[{"id":1,"email":"personal@example.com"}],"latest_activity":{"contact":{"email":"private@example.org"}}}"#;
@@ -1225,7 +1225,7 @@ fn released_alias_with_drift_requires_explicit_management() {
 
 #[tokio::test]
 async fn bearer_errors_redact_response_and_reject_insecure_origins() {
-    use mailops_backends::http::Http;
+    use mailops_provider::http::Http;
     for url in [
         "http://example.org",
         "https://user:pass@example.org",

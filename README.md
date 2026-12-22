@@ -24,6 +24,8 @@ For contributors and coding agents, start with docs/agents.md for an offline wal
 
 ## Install
 
+The CLI package and binary are both named `mailops`. After the first crates.io release, install it with `cargo install mailops --locked`. The other packages are `mailops-core` for configuration, planning and provider contracts and `mailops-provider` for all adapters. The three share a DateVer release. See docs/publishing.md.
+
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
 ```sh

@@ -1,5 +1,5 @@
 use super::*;
-use mailops_provider::{Change, Writer};
+use mailops_core::provider::{Change, Writer};
 use storage::Entry;
 
 pub async fn apply(

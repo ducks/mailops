@@ -1,6 +1,6 @@
 //! Stalwart management objects only. Never request credentials or message data.
 use crate::http::{self, Http};
-use mailops_provider::{Support::*, *};
+use mailops_core::provider::{Support::*, *};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

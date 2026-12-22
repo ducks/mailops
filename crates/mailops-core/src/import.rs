@@ -1,5 +1,5 @@
 use super::*;
-use mailops_provider::Snapshot;
+use crate::provider::Snapshot;
 
 pub fn import(
     name: &str,

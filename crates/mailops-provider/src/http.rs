@@ -1,5 +1,5 @@
 //! Bearer-token transport. Never follow redirects or expose response text in errors.
-use mailops_provider::Result;
+use mailops_core::provider::Result;
 use reqwest::{
     Client, Method,
     header::{ACCEPT, AUTHORIZATION, HeaderValue},

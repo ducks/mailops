@@ -1,5 +1,5 @@
 use Support::*;
-use mailops_provider::*;
+use mailops_core::provider::*;
 use reqwest::{Client, Method, Url, header::HeaderValue};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::time::Duration;

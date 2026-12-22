@@ -1,18 +1,19 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/mailops", "crates/mailops-core", "crates/mailops-provider"]
 resolver = "3"
 
 [workspace.package]
-version = "20261222.0.1"
+version = "20261222.0.2"
 edition = "2024"
 license = "MIT"
-publish = false
+repository = "https://github.com/ducks/mailops"
+keywords = ["email", "aliases", "gitops", "mailops"]
+categories = ["command-line-utilities", "email"]
+publish = ["crates-io"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
-mailops-provider.path = "crates/mailops-provider"
-mailops-core.path = "crates/mailops-core"
-mailops-simplelogin.path = "crates/mailops-simplelogin"
-mailops-backends.path = "crates/mailops-backends"
+mailops-core = { path = "crates/mailops-core", version = "=20261222.0.2" }
+mailops-provider = { path = "crates/mailops-provider", version = "=20261222.0.2" }
