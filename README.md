@@ -94,3 +94,5 @@ Use `mailops aliases list`, `mailops domains list`, `mailops mailboxes list`, `m
 Run `mailops audit` for counts across all visible resources, including aliases outside the desired configuration. Use `--details` for addresses or `--json` for machine-readable findings. Keep detailed reports private. The audit reads provider inventory without touching ownership or the journal. Findings are advisory and exit successfully. Use `drift` for a CI gate.
 
 SimpleLogin uses bulk discovery. Add `--activity-days 7` for a separate paginated lookup. Missing history means last use is unknown. Events normally expire after 14 days. An empty explicit route may inherit defaults. Unknown verification includes providers that cannot report verification.
+
+For vulnerability reports, follow SECURITY.md. Keep live account details out of public issues.
