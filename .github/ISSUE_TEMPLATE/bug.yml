@@ -1,0 +1,41 @@
+name: Bug report
+description: Report unexpected behavior with a synthetic example
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. For a security concern, follow SECURITY.md.
+        Never paste raw doctor output, logs, URLs with secrets, configuration, plans, backups or journal files.
+  - type: input
+    id: version
+    attributes:
+      label: MailOps version and operating system
+      placeholder: "mailops YYYYMMDD.0.PATCH on Linux x86-64"
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider type and installation method
+      description: Use a provider name, never an account name or server address.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Replace every address and domain with examples such as hello@example.org. Prefer offline reproduction with mailops demo.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include the exit code and a summary of the error. Omit raw output.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy review
+      options:
+        - label: I removed credentials, identifiers and real account data.
+          required: true
