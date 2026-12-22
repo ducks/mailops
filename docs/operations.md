@@ -62,9 +62,18 @@ mailops unmanage hello@mail.example.org
 - Unmanage removes only the named binding. It works without credentials and preserves journal history, TOML and all remote resources. Domain and alias ownership are independent. You can release an existing binding after removing the declaration if the remaining configuration is valid.
 - Repeating either command for a declared resource already in the requested state reports `changed: false` in JSON. A real ownership change invalidates saved plans even if you later bind the same ID again. Resolve any uncertain operation on the resource before changing ownership.
 
-An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If the alias disappears remotely while its declaration remains, a future plan can propose creation. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
+An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If it disappears, MailOps reports a conflict by default. This applies to old imports too. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
 
-Adding a new enabled alias proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
+To request a new address, set create_if_missing = true on the individual alias and review the creation plan. Omission defaults to false. Import never opts in. Earlier hand-written configurations that relied on implicit creation need this setting for each intended new alias. Remove the flag after creation to avoid a future proposal if you later release ownership. Missing managed aliases always block apply, even with this flag.
+
+```toml
+[domains."mail.example.org".aliases.research]
+enabled = true
+mailboxes = ["personal"]
+create_if_missing = true
+```
+
+SimpleLogin proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
 
 A missing managed alias or changed remote ID is a conflict. Removal from TOML never means deletion. Restore any accidentally removed declaration before applying. Leave dynamic aliases undeclared to preserve them. An address conflict cannot silently transfer ownership. New domains and mailboxes require out-of-band setup and verification. Catch-all activation requires managing the domain, declaring a verified default and approving the saved plan. It may route mail for every unknown address. Review this separately.
 

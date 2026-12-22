@@ -42,6 +42,9 @@ pub struct Zone {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Route {
+    /// Explicit intent is required even for declarations from older imports.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub create_if_missing: bool,
     pub mailboxes: Vec<String>,
     pub enabled: bool,
     pub description: Option<String>,
@@ -179,6 +182,9 @@ impl Config {
                 return Err("invalid default mailbox".into());
             }
             for (l, r) in &z.aliases {
+                if r.create_if_missing && c.alias_create != Support::Native {
+                    return Err("provider does not support alias creation".into());
+                }
                 if !local(l)
                     || l.to_lowercase() != *l
                     || l.len() + d.len() > 253

@@ -1,6 +1,6 @@
 # 20261222.0.3 — unreleased
 
-Add read-only account diagnostics with an offline configuration check.
+Add account diagnostics, offline demo, private state backup and restore, and five shell completion generators. Alias creation now requires create_if_missing = true, including for older hand-written declarations. Missing managed aliases always remain conflicts.
 
 # 20261222.0.2 — unreleased
 

@@ -204,6 +204,11 @@ pub fn plan(
             let Some(old) = s.aliases.get(&key) else {
                 if managed.contains_key(&key) {
                     p.conflict(&key, "managed alias missing")
+                } else if !r.create_if_missing {
+                    p.conflict(
+                        &key,
+                        "declared alias missing; investigate before explicitly requesting creation",
+                    )
                 } else if caps.alias_create != Support::Native
                     || !r.enabled && caps.disabled_create != Support::Native
                     || !domain.is_some_and(|v| v.verified)

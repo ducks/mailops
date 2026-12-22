@@ -385,6 +385,9 @@ fn create_uses_exact_signed_suffix_and_persists_ownership() {
     replies.extend(bulk_one(ALIAS, true));
     let (url, h) = server(replies);
     let dir = fixture(&url);
+    let path = dir.path().join("mailops.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, format!("{config}\ncreate_if_missing = true\n")).unwrap();
     assert!(run(&dir, &["plan", "--out", "new.plan"]).status.success());
     let o = run(&dir, &["apply", "new.plan", "--yes"]);
     assert!(o.status.success(), "{o:?}");
@@ -1451,4 +1454,33 @@ fn completions_are_offline_and_cover_all_shells() {
         );
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn vanished_import_never_proposes_implicit_recreation() {
+    let mut script = bulk_one(ALIAS, false);
+    let mut empty = snapshot("");
+    empty.pop();
+    script.extend(empty);
+    let (url, h) = server(script);
+    let dir = TempDir::new().unwrap();
+    assert!(
+        run(
+            &dir,
+            &["import", "--provider", "simplelogin", "--base-url", &url]
+        )
+        .status
+        .success()
+    );
+    let o = run(&dir, &["plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let plan: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(plan["actions"], serde_json::json!([]));
+    assert!(
+        plan["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("declared alias missing")
+    );
+    h.join().unwrap();
 }
