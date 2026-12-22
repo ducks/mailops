@@ -1273,8 +1273,12 @@ fn audit_uses_export_and_keeps_state_untouched() {
 fn credentials_are_pinned_to_the_operator_configured_endpoint() {
     let (url, h) = server(snapshot(ALIAS));
     let dir = fixture(&url);
+    let echo = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("echo"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .expect("echo on test PATH");
     let invoke = |endpoint: &str, args: &[&str]| {
-        let helper = serde_json::json!({"SIMPLELOGIN_API_KEY":{"provider":"simplelogin","base_url":endpoint,"argv":["/bin/echo",SECRET]}});
+        let helper = serde_json::json!({"SIMPLELOGIN_API_KEY":{"provider":"simplelogin","base_url":endpoint,"argv":[echo,SECRET]}});
         let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
             .current_dir(dir.path())
             .env_remove("SIMPLELOGIN_API_KEY")
