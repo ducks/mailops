@@ -6,19 +6,23 @@ MailOps compares a versioned TOML file with provider inventory and locally manag
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
-| Provider type | Default credential variable | Supported workflow | Setup |
-| --- | --- | --- | --- |
-| simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md |
-| addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md |
-| cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md |
-| stalwart | `STALWART_API_TOKEN` | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md |
-| fastmail | `FASTMAIL_API_TOKEN` | Read-only Masked Email identities and lifecycle state | docs/identities.md |
-| google-workspace | `GOOGLE_WORKSPACE_ACCESS_TOKEN` | Read-only directory users, status and assigned aliases | docs/identities.md |
-| gmail | `GMAIL_ACCESS_TOKEN` | Read-only send-as and forwarding settings | docs/identities.md |
-| microsoft365 | `MICROSOFT365_ACCESS_TOKEN` | Read-only Graph users and SMTP assignments | docs/identities.md |
-| proton | `PROTON_SCIM_TOKEN` | Read-only organization SCIM users | docs/identities.md |
+## Provider maturity
 
-Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. The newer adapters are experimental and tested with offline fixtures. Read-only differences block apply.
+All adapters have offline fixture tests. Live evidence below describes specific checks performed on a real account. It does not establish that every endpoint, subscription or self-hosted version works. Treat fixture-only support as experimental. Review the first import against your dashboard.
+
+| Provider type | Default credential variable | Supported workflow | Setup | Live evidence |
+| --- | --- | --- | --- | --- |
+| simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md | Import, description edit, drift and restoration |
+| addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md | Fixture only |
+| cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md | Fixture only |
+| stalwart | `STALWART_API_TOKEN` | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md | Fixture only |
+| fastmail | `FASTMAIL_API_TOKEN` | Read-only Masked Email identities and lifecycle state | docs/identities.md | Fixture only |
+| google-workspace | `GOOGLE_WORKSPACE_ACCESS_TOKEN` | Read-only directory users, status and assigned aliases | docs/identities.md | Fixture only |
+| gmail | `GMAIL_ACCESS_TOKEN` | Read-only send-as and forwarding settings | docs/identities.md | Fixture only |
+| microsoft365 | `MICROSOFT365_ACCESS_TOKEN` | Read-only Graph users and SMTP assignments | docs/identities.md | Fixture only |
+| proton | `PROTON_SCIM_TOKEN` | Read-only organization SCIM users | docs/identities.md | Fixture only |
+
+Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. Read-only differences block apply.
 
 For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
 
