@@ -1,3 +1,7 @@
+# 20261222.0.0 — unreleased
+
+Register providers centrally and detect drift in read-only settings without proposing writes. See docs for each enabled adapter.
+
 # 20261221.0.7 — unreleased
 
 Rename adopt to manage and keep adopt as a hidden CLI alias. Add offline unmanage for individual aliases and domains. Invalidate saved plans on ownership changes and preserve existing state and journal history.

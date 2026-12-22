@@ -106,7 +106,7 @@ fn rejects_unsupported_settings_and_unsafe_initial_status() {
     let mut c = config();
     assert!(
         c.validate(|a| Ok(Capabilities {
-            catch_all: Support::ReadOnly,
+            catch_all: Support::Unsupported,
             ..caps(a)?
         }))
         .is_err()
@@ -149,4 +149,35 @@ fn cross_account_references_are_invalid() {
         .insert("other".into(), c.providers[ACCOUNT].clone());
     c.mailboxes.get_mut("personal").unwrap().provider = "other".into();
     assert!(c.validate(caps).is_err())
+}
+
+#[test]
+fn read_only_drift_never_generates_writes_even_when_managed() {
+    let c = config();
+    let mut s = fixture();
+    let remote = s.get_mut(ACCOUNT).unwrap();
+    remote.domains.get_mut(DOMAIN).unwrap().catch_all = true;
+    remote.aliases.insert(
+        KEY.into(),
+        Alias {
+            id: "existing".into(),
+            description: String::new(),
+            enabled: true,
+            mailboxes: vec![BOX.into()],
+        },
+    );
+    let managed = [DOMAIN, KEY]
+        .map(|key| (key.into(), observed_owner(&c, &s, key).unwrap()))
+        .into();
+    let p = plan(&c, &s, &managed, |a| {
+        Ok(Capabilities {
+            description: Support::ReadOnly,
+            catch_all: Support::ReadOnly,
+            ..caps(a)?
+        })
+    })
+    .unwrap();
+    assert!(p.actions.is_empty());
+    assert_eq!(p.conflicts.len(), 2);
+    assert!(p.conflicts.iter().all(|c| c.contains("read-only")));
 }

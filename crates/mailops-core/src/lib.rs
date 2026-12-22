@@ -121,8 +121,9 @@ impl Config {
                     .get(n)
                     .is_some_and(|m| m.provider == z.provider)
             };
-            if z.catch_all.is_some() && c.catch_all != Support::Native
-                || z.default_mailbox.is_some() && c.domain_routing != Support::Native
+            if z.catch_all.is_some() && !matches!(c.catch_all, Support::Native | Support::ReadOnly)
+                || z.default_mailbox.is_some()
+                    && !matches!(c.domain_routing, Support::Native | Support::ReadOnly)
             {
                 return Err("unsupported domain settings".into());
             }
@@ -143,9 +144,10 @@ impl Config {
                 {
                     return Err(format!("invalid mailbox references for {l}@{d}"));
                 }
-                if c.routing != Support::Native
-                    || c.enabled != Support::Native
-                    || r.description.is_some() && c.description != Support::Native
+                if !matches!(c.routing, Support::Native | Support::ReadOnly)
+                    || !matches!(c.enabled, Support::Native | Support::ReadOnly)
+                    || r.description.is_some()
+                        && !matches!(c.description, Support::Native | Support::ReadOnly)
                 {
                     return Err("unsupported alias settings".into());
                 }
