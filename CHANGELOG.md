@@ -1,6 +1,6 @@
 # 20261222.0.0 — unreleased
 
-Register providers centrally and detect drift in read-only settings without proposing writes. See docs for each enabled adapter.
+Register providers centrally and detect drift in read-only settings without proposing writes. Add addy.io alias reconciliation and read-only Cloudflare Email Routing and Stalwart JMAP inventory.
 
 # 20261221.0.7 — unreleased
 

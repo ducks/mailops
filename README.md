@@ -2,19 +2,22 @@
 
 **Email as Code.** GitOps for your inbox.
 
-MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. SimpleLogin is the first backend. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
+MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
-For Stalwart JMAP inventory see docs/stalwart.md.
+| Provider type | Default credential variable | Supported workflow | Setup |
+| --- | --- | --- | --- |
+| simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md |
+| addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md |
+| cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md |
+| stalwart | `STALWART_API_TOKEN` | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md |
+
+Run `mailops providers --json` for the installed capability matrix. The three new adapters are experimental and tested with offline fixtures. Read-only differences block apply.
 
 For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
 
-For addy.io setup and limitations see docs/addyio.md.
-
 ## Install
-
-See docs/cloudflare.md for read-only Cloudflare Email Routing.
 
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
@@ -42,9 +45,9 @@ mailops plan
 
 Import reads aliases in one CSV export when available. Run `mailops drift` for a quick read-only comparison. For large inventories with a few managed aliases, plans use the export plus direct checks of managed IDs.
 
-Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` instead of import to start with an empty inventory declaration.
+Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` to start with an empty SimpleLogin configuration. For other providers, follow the setup guide in the table above. Cloudflare and Stalwart require `--base-url` on import.
 
-## Check recent alias activity
+## Check recent SimpleLogin alias activity
 
 Run `mailops aliases list --least-recent` to compare retained events. SimpleLogin normally clears events after 14 days, so the longest-unused alias may be unknown. Add `--limit 5` for five per group or `--json` for scripts. This lookup is read-only.
 
