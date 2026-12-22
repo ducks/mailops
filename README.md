@@ -6,6 +6,8 @@ MailOps compares a versioned TOML file with provider inventory and locally adopt
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
+For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
+
 ## Install
 
 From this checkout, use a current stable Rust toolchain, linker and Make.

@@ -1,0 +1,46 @@
+# Getting started with MailOps development
+
+MailOps manages email identities through existing providers. The normal development loop runs locally without an email account or API key.
+
+## First five minutes
+
+From the repository root, use a current stable Rust toolchain, Make and a Linux linker, or enter `nix develop`. Fetch the locked dependencies once with `make setup`. After that, the following commands run offline.
+
+```sh
+make demo
+cargo run --locked --offline -- providers --json
+cargo test --locked --offline --test workflow description_edit_sends_only_note_and_converges
+make check
+```
+
+The demo validates examples/inspect.toml and renders synthetic DNS records. The focused test starts a loopback server and runs the CLI in a temporary directory. It checks that apply without approval fails, an approved description edit sends one PATCH containing only the note, and drift clears. The workflow tests need permission to bind a local TCP port. For a recorded walkthrough, run `asciinema play docs/demo.cast` if asciinema is installed.
+
+## Trace one change
+
+Start in tests/workflow.rs and follow the description edit through these files.
+
+| File | Responsibility |
+| --- | --- |
+| crates/mailops-cli/src/main.rs | Parse commands, resolve accounts, load configuration and present results |
+| crates/mailops-core/src/lib.rs | Parse strict versioned TOML and validate references and capabilities |
+| crates/mailops-provider/src/lib.rs | Define normalized snapshots, capabilities, actions and provider traits |
+| crates/mailops-simplelogin/src/lib.rs | Authenticate, paginate and normalize remote responses |
+| crates/mailops-core/src/import.rs | Convert inventory into declarations without claiming ownership |
+| crates/mailops-core/src/plan.rs | Compare desired configuration, observed inventory and managed IDs |
+| crates/mailops-cli/src/apply.rs and storage.rs | Verify approval, lock state and persist the operation journal |
+| crates/mailops-core/src/reconcile.rs | Check the account before and after each mutation |
+| crates/mailops-simplelogin/src/write.rs | Translate a reviewed action into a provider request |
+
+## What to preserve
+
+- Import and planning are read-only against providers. Import leaves existing resources unmanaged. Removing a declaration never authorizes deletion. Preserve dynamically created aliases.
+- Validate references within an account. Reject unsupported settings. Keep wire formats inside adapters and verify new endpoints against upstream source. See docs/plan.md for existing evidence.
+- Plans must be deterministic. Refuse stale plans and identity conflicts. The saved file and explicit approval cover the entire plan. Keep normal reruns free of redundant writes.
+- Persist intent before dispatch. A lost response can mean the provider completed the operation. Re-read before deciding what happened, especially for toggles. Preserve uncertainty across restarts. See docs/operations.md for recovery.
+- Treat URLs and environment-variable references in configuration as trusted inputs. Never load real keys for an untrusted checkout. Avoid logging response bodies, authentication headers, activity or contact data.
+
+## Verify a patch
+
+Use `cargo test --locked --offline -p mailops-core` for planning changes. Add CLI and HTTP regression cases to tests/workflow.rs for provider behavior. Exercise both success and failure, check the requests actually sent and verify the next plan. Use fictitious addresses under reserved example domains.
+
+Run `make fmt` after editing Rust, then `make check` for formatting, Clippy, tests and the demo. Run `nix flake check` for packaging changes. Review `git diff --cached --check` and staged paths before committing. Keep README.md and docs/operations.md aligned with CLI behavior. See docs/development.md for release preparation and provider extension guidance.
