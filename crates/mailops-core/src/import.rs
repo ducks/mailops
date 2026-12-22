@@ -1,0 +1,107 @@
+use super::*;
+use mailops_provider::Snapshot;
+
+pub fn import(
+    name: &str,
+    account: Account,
+    s: &Snapshot,
+    domains: &[String],
+    aliases: &[String],
+) -> Result<(Config, Vec<String>)> {
+    let mut c = Config {
+        version: 1,
+        providers: Map::from([(name.to_owned(), account)]),
+        domains: Map::new(),
+        mailboxes: Map::new(),
+    };
+    let mut warnings=vec!["Only routes, enabled status, notes, catch-all and single domain defaults are represented. Review other settings in the provider dashboard.".to_string()];
+    let mut names = Map::new();
+    for (address, m) in &s.mailboxes {
+        names.insert(address.clone(), format!("box_{}", m.id));
+    }
+    let filtered = !domains.is_empty() || !aliases.is_empty();
+    for d in domains {
+        if !s.domains.contains_key(d) && !s.aliases.keys().any(|a| a.ends_with(&format!("@{d}"))) {
+            return Err(format!("unknown domain {d:?}"));
+        }
+    }
+    for a in aliases {
+        if !s.aliases.contains_key(a) {
+            return Err(format!("unknown alias {a:?}"));
+        }
+    }
+    for (d, remote) in &s.domains {
+        if filtered
+            && !domains.contains(d)
+            && !aliases.iter().any(|a| a.ends_with(&format!("@{d}")))
+        {
+            continue;
+        }
+        let default_mailbox = match remote.mailboxes.as_slice() {
+            [address] => Some(names.get(address).ok_or("unknown domain mailbox")?.clone()),
+            _ => {
+                warnings.push(format!("{d}: omitted non-single domain default"));
+                None
+            }
+        };
+        c.domains.insert(
+            d.clone(),
+            Zone {
+                provider: name.into(),
+                catch_all: Some(remote.catch_all),
+                default_mailbox,
+                aliases: Map::new(),
+            },
+        );
+    }
+    for (address, a) in &s.aliases {
+        let (l, d) = address.split_once('@').ok_or("malformed remote address")?;
+        if filtered && !domains.iter().any(|v| v == d) && !aliases.contains(address) {
+            continue;
+        }
+        if !local(l) || !domain(d) || a.mailboxes.is_empty() {
+            warnings.push(format!("cannot represent {address:?}"));
+            continue;
+        }
+        let z = c.domains.entry(d.into()).or_insert_with(|| Zone {
+            provider: name.into(),
+            catch_all: None,
+            default_mailbox: None,
+            aliases: Map::new(),
+        });
+        z.aliases.insert(
+            l.into(),
+            Route {
+                enabled: a.enabled,
+                description: Some(a.description.clone()),
+                mailboxes: a
+                    .mailboxes
+                    .iter()
+                    .map(|m| {
+                        names
+                            .get(m)
+                            .cloned()
+                            .ok_or_else(|| "unknown alias mailbox".to_string())
+                    })
+                    .collect::<Result<_>>()?,
+            },
+        );
+    }
+    for (address, key) in names {
+        if !filtered
+            || c.domains.values().any(|z| {
+                z.default_mailbox.as_ref() == Some(&key)
+                    || z.aliases.values().any(|r| r.mailboxes.contains(&key))
+            })
+        {
+            c.mailboxes.insert(
+                key,
+                Destination {
+                    provider: name.into(),
+                    address,
+                },
+            );
+        }
+    }
+    Ok((c, warnings))
+}

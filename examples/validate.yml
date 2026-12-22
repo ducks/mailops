@@ -1,0 +1,13 @@
+name: Validate private email configuration
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    # Use an ephemeral, isolated runner with the reviewed mailops binary on PATH.
+    runs-on: [self-hosted, linux, mailops-validation]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: mailops --config mailops.toml validate
