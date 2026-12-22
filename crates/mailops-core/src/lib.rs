@@ -1,4 +1,6 @@
-use mailops_provider::{Capabilities, Map, Result, Support};
+//! MailOps configuration, provider contracts, planning and reconciliation.
+pub mod provider;
+use crate::provider::{Capabilities, Map, Result, Support};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -6,7 +8,7 @@ use std::collections::BTreeSet;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Map::is_empty")]
-    pub identities: Map<Vec<mailops_provider::Identity>>,
+    pub identities: Map<Vec<crate::provider::Identity>>,
     pub version: u32,
     pub providers: Map<Account>,
     #[serde(default)]
@@ -117,7 +119,7 @@ impl Config {
                 {
                     return Err("invalid, duplicate or unsupported identity".into());
                 }
-                if let mailops_provider::Identity::AutoForward {
+                if let crate::provider::Identity::AutoForward {
                     destination,
                     disposition,
                     filter_destinations,

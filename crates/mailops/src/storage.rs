@@ -1,5 +1,5 @@
+use mailops_core::provider::Action;
 use mailops_core::{Managed, Owner};
-use mailops_provider::Action;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},

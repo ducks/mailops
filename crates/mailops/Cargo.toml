@@ -1,0 +1,24 @@
+[package]
+name = "mailops"
+description = "Email as Code. Inspect, audit and reconcile email aliases and routing from TOML."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/tests/**/*.rs", "/tests/inspect.toml"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+httpdate = "1"
+mailops-core.workspace = true
+mailops-provider.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tokio.workspace = true
+tracing = "0.1"
+tracing-subscriber = "0.3"

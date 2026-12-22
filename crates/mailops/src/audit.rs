@@ -1,6 +1,6 @@
 //! Account-wide inventory checks. Never infer inactivity from absent events.
 use super::*;
-use mailops_provider::Support;
+use mailops_core::provider::Support;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
@@ -16,7 +16,7 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
         let mut findings: Map<Vec<String>> = Map::new();
         let mut add =
             |kind: &str, key: &str| findings.entry(kind.into()).or_default().push(key.into());
-        use mailops_provider::{Identity, MaskState, Verification};
+        use mailops_core::provider::{Identity, MaskState, Verification};
         for item in &inventory.identities {
             match item {
                 Identity::MaskedEmail {

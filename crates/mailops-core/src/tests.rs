@@ -1,5 +1,5 @@
 use super::*;
-use mailops_provider::*;
+use crate::provider::*;
 use std::cell::RefCell;
 
 const DOMAIN: &str = "mail.example.org";
@@ -51,7 +51,7 @@ impl Writer for Fake {
     }
 }
 fn config() -> Config {
-    Config::parse(include_str!("../../../examples/inspect.toml")).unwrap()
+    Config::parse(include_str!("../fixtures/inspect.toml")).unwrap()
 }
 fn fixture() -> Map<Snapshot> {
     let mut s = Snapshot::default();

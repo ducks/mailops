@@ -19,7 +19,7 @@ demo:
 clean:
 	cargo clean --target-dir target
 install:
-	cargo install --locked --path crates/mailops-cli
+	cargo install --locked --path crates/mailops
 release-check: check build
 	target/release/mailops --version
 	target/release/mailops --config examples/inspect.toml validate

@@ -13,7 +13,7 @@
           version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./tests ./examples ];
+            fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./LICENSE ./examples ];
           };
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.makeWrapper pkgs.rustfmt pkgs.clippy ];

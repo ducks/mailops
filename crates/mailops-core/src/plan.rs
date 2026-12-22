@@ -1,5 +1,5 @@
 use super::*;
-use mailops_provider::{Action, Alias, Change, Snapshot};
+use crate::provider::{Action, Alias, Change, Snapshot};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Owner {

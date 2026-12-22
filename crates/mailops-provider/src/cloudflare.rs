@@ -1,6 +1,6 @@
 //! Zone-scoped Email Routing inventory. Resolve the owning account from the zone.
 use crate::http::{self, Http};
-use mailops_provider::{Support::*, *};
+use mailops_core::provider::{Support::*, *};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::collections::BTreeSet;
 

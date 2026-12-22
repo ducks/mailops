@@ -1,13 +1,18 @@
 [package]
 name = "mailops-core"
+description = "Configuration, validation, provider traits and deterministic planning for MailOps."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["/src/**/*.rs", "/README.md", "/LICENSE", "/fixtures/inspect.toml"]
 
 [dependencies]
 serde.workspace = true
-mailops-provider.workspace=true
 toml = "0.9"
 
 [dev-dependencies]

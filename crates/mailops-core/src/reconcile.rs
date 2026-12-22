@@ -1,4 +1,4 @@
-use mailops_provider::{Action, Change, Snapshot, Writer};
+use crate::provider::{Action, Change, Snapshot, Writer};
 
 #[derive(Debug)]
 pub enum StepError {
