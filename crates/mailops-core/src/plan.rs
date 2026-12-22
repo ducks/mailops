@@ -250,6 +250,23 @@ pub fn plan(
                 );
                 before = after;
             }
+            // Some providers expose separate metadata and recipient endpoints.
+            if !caps.combined_alias_update
+                && before.description != target.description
+                && before.mailboxes != target.mailboxes
+            {
+                let mut after = before.clone();
+                after.description.clone_from(&target.description);
+                p.action(
+                    account,
+                    &key,
+                    Change::Update {
+                        before,
+                        after: after.clone(),
+                    },
+                );
+                before = after;
+            }
             let mut updated = target.clone();
             updated.enabled = before.enabled;
             if before != updated {

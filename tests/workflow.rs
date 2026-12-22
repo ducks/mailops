@@ -1226,3 +1226,6 @@ async fn bearer_errors_redact_response_and_reject_insecure_origins() {
         h.join().unwrap();
     }
 }
+
+#[path = "providers/addyio.rs"]
+mod addyio;
