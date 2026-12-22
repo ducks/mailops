@@ -91,7 +91,7 @@ async fn deterministic_create_converges_without_touching_dynamic_aliases() {
     reconcile::step(&fake, &p.actions[0], s.get_mut(ACCOUNT).unwrap())
         .await
         .unwrap();
-    let managed = Managed::from([(KEY.into(), adopt(&c, &s, KEY).unwrap())]);
+    let managed = Managed::from([(KEY.into(), observed_owner(&c, &s, KEY).unwrap())]);
     assert!(!plan(&c, &s, &managed, caps).unwrap().drift());
     assert_eq!(s[ACCOUNT].aliases.len(), 2);
     let missing = plan(&c, &fixture(), &managed, caps).unwrap();
@@ -128,7 +128,7 @@ fn catch_all_needs_domain_ownership_and_explicit_destination() {
     let z = c.domains.get_mut(DOMAIN).unwrap();
     z.aliases.clear();
     z.catch_all = Some(true);
-    let managed = Managed::from([(DOMAIN.into(), adopt(&c, &s, DOMAIN).unwrap())]);
+    let managed = Managed::from([(DOMAIN.into(), observed_owner(&c, &s, DOMAIN).unwrap())]);
     assert!(plan(&c, &s, &managed, caps).unwrap().actions.is_empty());
     c.domains.get_mut(DOMAIN).unwrap().default_mailbox = Some("personal".into());
     assert!(

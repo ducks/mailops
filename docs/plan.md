@@ -1,7 +1,7 @@
 # Implementation plan
 
 1. Inspect. Build strict v1 TOML, normalized account snapshots and capabilities, read-only HTTP and CLI. Gate further work on offline validation, pagination, privacy, authentication and rate-limit tests.
-2. Adopt. Import filtered snapshots without claiming resources. Bind ownership by account, resource and remote ID. Compare ordered maps and serialize complete preconditions. Test round trips and conflicts.
+2. Manage. Import filtered snapshots without claiming resources. Bind ownership by account, resource and remote ID. Compare ordered maps and serialize complete preconditions. Test round trips and conflicts.
 3. Reconcile. Require reviewed plans and explicit approval. Lock local state, record intent before each request, verify effects and stop on uncertainty. Test recovery, stale plans, missing IDs and convergence.
 4. Operate. Add drift reporting, read-only DNS, CI, packaging, runbooks and an offline end-to-end rehearsal. No deletion or implicit adoption.
 
@@ -18,6 +18,6 @@ https://simplelogin.io/pricing/ lists ten free aliases and Premium custom domain
 
 The v3 creation handler new_custom_alias.py checks mailbox ownership and verification, normalizes the prefix and enforces ALIAS_LIMIT. The default in https://github.com/simple-login/app/blob/master/app/config.py is 100/day, 50/hour and 5/minute. Operators can override it.
 
-The upstream alias tests at https://github.com/simple-login/app/blob/master/tests/api/test_alias.py exercise mailbox arrays and activity-dependent listing order. A repeated alias across pages aborts paginated discovery. Offset pagination cannot ensure an atomic snapshot while incoming activity reorders results. Compare the imported inventory with the dashboard before adopting.
+The upstream alias tests at https://github.com/simple-login/app/blob/master/tests/api/test_alias.py exercise mailbox arrays and activity-dependent listing order. A repeated alias across pages aborts paginated discovery. Offset pagination cannot ensure an atomic snapshot while incoming activity reorders results. Compare the imported inventory with the dashboard before running manage.
 
-Bulk discovery uses GET /api/export/aliases. The handler in app/api/views/export.py calls alias_export_csv in https://github.com/simple-login/app/blob/master/app/alias_utils.py which emits alias, note, enabled and space-separated mailbox addresses. This format omits IDs and aliases pending deletion. Use direct ID checks for managed resources in export-based plans. Retain full pagination for plans binding every alias ID. The v2 alias list accepts a JSON query in a GET body. Adoption verifies an exact address because the search also matches notes and substrings.
+Bulk discovery uses GET /api/export/aliases. The handler in app/api/views/export.py calls alias_export_csv in https://github.com/simple-login/app/blob/master/app/alias_utils.py which emits alias, note, enabled and space-separated mailbox addresses. This format omits IDs and aliases pending deletion. Use direct ID checks for managed resources in export-based plans. Retain full pagination for plans binding every alias ID. The v2 alias list accepts a JSON query in a GET body. The manage command verifies an exact address because the search also matches notes and substrings.

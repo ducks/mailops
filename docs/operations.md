@@ -16,7 +16,7 @@ Use one file per environment. Multi-file merging is deferred. Import creates box
 
 SimpleLogin import uses one mailbox request, one domain request and one alias CSV export. The CSV stays in memory. Selection filters run locally. The export omits aliases scheduled for deletion and has no provider alias IDs. If a self-hosted server returns 404 or 405 for export, MailOps uses the paginated API. Malformed exports stop the import.
 
-Drift uses the same export for unmanaged aliases. For managed aliases, MailOps verifies IDs with individual requests or switches to paginated inventory when the managed count reaches the estimated page count. Missing IDs or inconsistent identities trigger a fresh listing. Domain IDs come from the domain request. Alias adoption searches the owning account and requires an exact address match. If search is unavailable or inconclusive, MailOps checks the listing. Domain adoption reads only the domain inventory.
+Drift uses the same export for unmanaged aliases. For managed aliases, MailOps verifies IDs with individual requests or switches to paginated inventory when the managed count reaches the estimated page count. Missing IDs or inconsistent identities trigger a fresh listing. Domain IDs come from the domain request. For aliases, manage searches the owning account and requires an exact address match. If search is unavailable or inconclusive, MailOps checks the listing. For domains, manage reads only the domain inventory.
 
 For SimpleLogin accounts with more than 20 declared aliases and fewer managed aliases than estimated pages, new plans and status use the CSV export plus direct lookups for managed IDs. Other plans use paginated inventory. Apply repeats the reviewed checks before and after each mutation. Export-based plans compare unmanaged addresses, notes, destinations and enabled status. They cannot detect an unmanaged ID change alone. Older saved plans that include every ID retain full ID verification. Drift output cannot be applied as a saved plan.
 
@@ -29,7 +29,7 @@ mailops aliases list --least-recent
 mailops aliases list --least-recent --limit 5 --json
 ```
 
-The command checks aliases declared in the selected configuration across all its accounts. It includes enabled and disabled aliases regardless of adoption. It reads the paginated alias list because CSV exports omit timestamps. A missing declaration in the remote inventory, duplicate page entry or missing timestamp field stops the lookup.
+The command checks aliases declared in the selected configuration across all its accounts. It includes enabled and disabled aliases regardless of ownership. It reads the paginated alias list because CSV exports omit timestamps. A missing declaration in the remote inventory, duplicate page entry or missing timestamp field stops the lookup.
 
 SimpleLogin's upstream cleanup job deletes email logs older than 14 days (https://github.com/simple-login/app/blob/master/cron.py#L106-L115). The actual window depends on the deployment and cleanup schedule. This lookup cannot establish which alias has gone unused longest across its lifetime.
 
@@ -39,9 +39,24 @@ The command ignores contact details and never writes activity into the configura
 
 ## Ownership and review
 
-A matching imported alias is unmanaged until explicitly adopted. A mismatch blocks apply. Use adopt with the full address or a custom domain name. Domain adoption is independent of alias adoption. Adding a new enabled alias proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
+Import leaves resources unmanaged. Start or stop managing one declared alias or custom domain at a time.
 
-A missing managed alias or changed remote ID is a conflict. Removal from TOML never means deletion. Keep managed declarations or review the state backup and restore the intended configuration. Leave dynamic aliases undeclared to preserve them. An address conflict cannot silently transfer ownership. New domains and mailboxes require out-of-band setup and verification. Catch-all activation requires adopting the domain, declaring a verified default and approving the saved plan. It may route mail for every unknown address. Review this separately.
+```sh
+mailops manage hello@mail.example.org
+mailops manage mail.example.org
+mailops unmanage mail.example.org
+mailops unmanage hello@mail.example.org
+```
+
+- Manage checks the configured provider and binds the existing ID locally. It refuses to replace a different ID or account. The previous command name `adopt` still works as a hidden alias. Existing state files need no migration.
+- Unmanage removes only the named binding. It works without credentials and preserves journal history, TOML and all remote resources. Domain and alias ownership are independent. You can release an existing binding after removing the declaration if the remaining configuration is valid.
+- Repeating either command for a declared resource already in the requested state reports `changed: false` in JSON. A real ownership change invalidates saved plans even if you later bind the same ID again. Resolve any uncertain operation on the resource before changing ownership.
+
+An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If the alias disappears remotely while its declaration remains, a future plan can propose creation. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
+
+Adding a new enabled alias proposes creation only on a verified custom domain. MailOps checks the exact signed suffix, uses explicit mailbox IDs and records ownership after verification. Creating disabled aliases is refused because the upstream create operation could briefly enable delivery.
+
+A missing managed alias or changed remote ID is a conflict. Removal from TOML never means deletion. Restore any accidentally removed declaration before applying. Leave dynamic aliases undeclared to preserve them. An address conflict cannot silently transfer ownership. New domains and mailboxes require out-of-band setup and verification. Catch-all activation requires managing the domain, declaring a verified default and approving the saved plan. It may route mail for every unknown address. Review this separately.
 
 The plan includes desired configuration, managed bindings, journal revision, normalized provider snapshots and ordered operations. Compare before and after values including destinations. Only apply the exact file you reviewed from trusted storage. Plans are unsigned. Apply recomputes the plan, refuses conflicts and rechecks the entire account around each write. A change elsewhere in the account can invalidate it. SimpleLogin has no conditional write guarantee here. Another actor could still change routing between observation and mutation. Serialize operators and pause automation during changes. Disable happens before rerouting, enable after rerouting. There is no rollback across requests or accounts.
 
@@ -57,7 +72,7 @@ The private .mailops directory beside the config holds a JSON file per filename 
 
 1. Stop other writers. Read mailops status --json and inspect .mailops/mailops.toml.json if the API is down. Completed means read-back matched. Skipped means never attempted. Failed marks an attempt stopped before the write. An uncertain entry means a request may have had remote effects.
 2. Check the provider dashboard and fresh inventory, including destination IDs. Wait for in-flight requests to settle. Never repeat a toggle manually on the basis of an error. MailOps reads the alias on both sides of one toggle POST. An ambiguous response is accepted only after observing the intended result.
-3. Resolve discrepancies, then run `mailops recover hello@mail.example.org --acknowledge` for the uncertain resource. This records your review locally and sends no mutation. If a create succeeded without recorded ownership, independently verify it before adopting. Restore a trusted backup if a managed ID has been lost. Never guess an ID.
+3. Resolve discrepancies, then run `mailops recover hello@mail.example.org --acknowledge` for the uncertain resource. This records your review locally and sends no mutation. If a create succeeded without recorded ownership, independently verify it before running `mailops manage`. Restore a trusted backup if a managed ID has been lost. Never guess an ID.
 4. Run plan again with a new filename. Review remaining operations before approving. On HTTP 429, MailOps retries the same GET once after Retry-After (seconds or HTTP date, default 60 seconds). It stops if the delay exceeds 60 seconds or the retry is rate limited. Writes never retry automatically. If the command stops, respect the reported delay and check the journal before another apply.
 
 ## Exit codes
@@ -78,6 +93,6 @@ Records renders proposed zone lines offline. Check queries only supplied names a
 
 ## Trying a real account
 
-A second account is optional. Import, inventory, plan, drift and status use GET requests. Adopt changes only local ownership. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
+A second account is optional. Import, inventory, plan, drift and status use GET requests. Manage reads the provider and updates local ownership. Unmanage runs offline. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
 
 Review every change in the plan before running `mailops apply reviewed.plan --yes`. Approval covers the whole plan. Verify the result with `mailops drift` and the provider dashboard.

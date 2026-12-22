@@ -34,7 +34,7 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Discover resources without adopting them.
+    /// Discover resources without managing them.
     Import {
         #[arg(long)]
         provider: String,
@@ -47,8 +47,15 @@ enum Command {
         #[arg(long)]
         alias: Vec<String>,
     },
-    /// Record one existing resource ID locally.
-    Adopt {
+    /// Track an existing alias or custom domain by its provider ID.
+    #[command(alias = "adopt")]
+    Manage {
+        /// Full alias address or custom domain name.
+        resource: String,
+    },
+    /// Release a local binding offline. Keep the remote resource and TOML intact.
+    Unmanage {
+        /// Full alias address or custom domain name. Domains do not include aliases.
         resource: String,
     },
     Plan {
@@ -245,43 +252,56 @@ async fn run(cli: &Cli) -> Outcome {
             | Command::Plan { .. }
             | Command::Status
             | Command::Drift
-            | Command::Adopt { .. }
+            | Command::Manage { .. }
+            | Command::Unmanage { .. }
     ) {
         let mut store = Store::open(&cli.config).map_err(local)?;
-        if let Command::Adopt { resource } = &cli.command {
-            let name = mailops_core::adoption_account(&config, resource).map_err(invalid)?;
-            let id = client(&config.providers[name])
-                .map_err(remote)?
-                .lookup_id(resource)
-                .await
-                .map_err(remote)?;
-            let owner = mailops_core::owner(&config, resource, id).map_err(invalid)?;
-            if store
-                .state
-                .managed
-                .get(resource)
-                .is_some_and(|old| old != &owner)
-            {
-                return Err(local("existing ownership differs; inspect state"));
+        match &cli.command {
+            Command::Manage { resource } => {
+                store.check_ownership_change(resource).map_err(local)?;
+                let name = mailops_core::resource_account(&config, resource).map_err(invalid)?;
+                let id = client(&config.providers[name])
+                    .map_err(remote)?
+                    .lookup_id(resource)
+                    .await
+                    .map_err(remote)?;
+                let owner = mailops_core::owner(&config, resource, id).map_err(invalid)?;
+                let changed = store.manage(resource, owner).map_err(local)?;
+                return Ok(json!({"managed":resource,"changed":changed}));
             }
-            store.state.managed.insert(resource.clone(), owner);
-            store.flush().map_err(local)?;
-            return Ok(json!({"adopted":resource}));
+            Command::Unmanage { resource } => {
+                store.check_ownership_change(resource).map_err(local)?;
+                // A removed declaration may still have a binding to release.
+                if !store.state.managed.contains_key(resource) {
+                    mailops_core::resource_account(&config, resource).map_err(invalid)?;
+                }
+                let changed = store.unmanage(resource).map_err(local)?;
+                return Ok(json!({"unmanaged":resource,"changed":changed}));
+            }
+            _ => {}
         }
-        let reviewed = if let Command::Apply { plan, yes } = &cli.command {
-            if !yes {
-                return Err(local("review the plan and pass --yes to approve"));
-            }
-            if store.state.journal.iter().any(|e| e.status == "uncertain") {
-                return Err(local("inspect journal and run recover before applying"));
-            }
-            Some(
-                serde_json::from_slice(&fs::read(plan).map_err(local)?)
-                    .map_err(|_| invalid("invalid saved plan".into()))?,
-            )
-        } else {
-            None
-        };
+        let reviewed: Option<mailops_core::Plan> =
+            if let Command::Apply { plan, yes } = &cli.command {
+                if !yes {
+                    return Err(local("review the plan and pass --yes to approve"));
+                }
+                if store.state.journal.iter().any(|e| e.status == "uncertain") {
+                    return Err(local("inspect journal and run recover before applying"));
+                }
+                Some(
+                    serde_json::from_slice(&fs::read(plan).map_err(local)?)
+                        .map_err(|_| invalid("invalid saved plan".into()))?,
+                )
+            } else {
+                None
+            };
+        if let Some(plan) = &reviewed
+            && plan.ownership_revision != store.state.ownership_revision
+        {
+            return Err(invalid(
+                "stale plan: ownership changed, review a fresh plan".into(),
+            ));
+        }
         let mode = if matches!(cli.command, Command::Drift) {
             Inspection::Drift
         } else {
@@ -293,6 +313,7 @@ async fn run(cli: &Cli) -> Outcome {
         let mut p = mailops_core::plan(&config, &snapshots, &store.state.managed, resolve)
             .map_err(invalid)?;
         p.journal_revision = store.state.journal.len();
+        p.ownership_revision = store.state.ownership_revision;
         if let Some(plan) = reviewed {
             return apply::apply(&mut store, p, &plan).await;
         }
@@ -342,6 +363,24 @@ async fn run(cli: &Cli) -> Outcome {
     Ok(json!(out))
 }
 fn human(value: &Value, indent: usize) {
+    if indent == 0
+        && let Some(changed) = value["changed"].as_bool()
+    {
+        let resource = value["managed"]
+            .as_str()
+            .or_else(|| value["unmanaged"].as_str());
+        if let Some(resource) = resource {
+            let status = match (value["managed"].is_string(), changed) {
+                (true, true) => "Now managing",
+                (true, false) => "Already managing",
+                (false, true) => "Stopped managing",
+                (false, false) => "Already unmanaged",
+            };
+            println!("{status} {}", resource.escape_debug());
+            return;
+        }
+    }
+
     if indent == 0
         && let Some(actions) = value["actions"].as_array()
     {

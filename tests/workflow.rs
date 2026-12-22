@@ -44,11 +44,11 @@ fn snapshot(alias: &str) -> Vec<Reply> {
         ),
     ]
 }
-fn adoption() -> Vec<Reply> {
+fn lookup_alias() -> Vec<Reply> {
     vec![snapshot(ALIAS)[2].clone()]
 }
-fn adopt_then_observe(count: usize) -> Vec<Reply> {
-    let mut script = adoption();
+fn manage_then_observe(count: usize) -> Vec<Reply> {
+    let mut script = lookup_alias();
     for _ in 0..count {
         script.extend(snapshot(ALIAS));
     }
@@ -173,7 +173,7 @@ fn discovery_round_trip_and_ownership() {
     let mut replies = bulk_one(ALIAS, false);
     replies.extend(snapshot(ALIAS));
     replies.extend(bulk_one(ALIAS, false));
-    replies.extend(adopt_then_observe(1));
+    replies.extend(manage_then_observe(1));
     let (url, h) = server(replies);
     let dir = TempDir::new().unwrap();
     let args = [
@@ -200,7 +200,7 @@ fn discovery_round_trip_and_ownership() {
     std::fs::write(&path, raw.replace("enabled = true", "enabled = false")).unwrap();
     assert_eq!(run(&dir, &["drift"]).status.code(), Some(4));
     assert!(
-        run(&dir, &["adopt", "hello@mail.example.org"])
+        run(&dir, &["manage", "hello@mail.example.org"])
             .status
             .success()
     );
@@ -212,7 +212,7 @@ fn discovery_round_trip_and_ownership() {
 }
 const KEY: &str = "hello@mail.example.org";
 fn prepare_toggle(dir: &TempDir) {
-    let o = run(dir, &["adopt", KEY]);
+    let o = run(dir, &["manage", KEY]);
     assert!(o.status.success(), "{o:?}");
     let path = dir.path().join("mailops.toml");
     let text = std::fs::read_to_string(&path)
@@ -225,7 +225,7 @@ fn prepare_toggle(dir: &TempDir) {
 #[test]
 fn lost_toggle_response_is_reconciled_once_and_rerun_is_empty() {
     let off = ALIAS.replace("true", "false");
-    let mut script = adopt_then_observe(3);
+    let mut script = manage_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         ("POST /api/aliases/3/toggle", 502, SECRET.into()),
@@ -263,7 +263,7 @@ impl ExtendScript for Vec<Reply> {
 }
 #[test]
 fn stale_plan_stops_before_write() {
-    let mut replies = adopt_then_observe(1);
+    let mut replies = manage_then_observe(1);
     replies.extend(snapshot(&ALIAS.replace("General", "Changed")));
     let (url, h) = server(replies);
     let dir = fixture(&url);
@@ -275,7 +275,7 @@ fn stale_plan_stops_before_write() {
 }
 #[test]
 fn uncertain_toggle_requires_explicit_recovery() {
-    let mut script = adopt_then_observe(3);
+    let mut script = manage_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         ("POST /api/aliases/3/toggle", 500, SECRET.into()),
@@ -290,6 +290,12 @@ fn uncertain_toggle_requires_explicit_recovery() {
     let path = dir.path().join(".mailops/mailops.toml.json");
     let state = std::fs::read_to_string(&path).unwrap();
     assert!(state.contains("uncertain") && !state.contains(SECRET));
+    for command in ["manage", "unmanage"] {
+        let o = run(&dir, &[command, KEY]);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("recover"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
+    }
     assert_eq!(run(&dir, &apply).status.code(), Some(1));
     assert!(
         run(&dir, &["recover", KEY, "--acknowledge"])
@@ -308,7 +314,7 @@ fn update_routes_and_note_only() {
     let changed = ALIAS
         .replace("General", "Updated")
         .replace("}]", r#"},{"id":2,"email":"backup@example.net"}]"#);
-    let mut replies = adopt_then_observe(3);
+    let mut replies = manage_then_observe(3);
     replies.push(("PATCH /api/aliases/3", 200, "{}".into()));
     replies.extend(snapshot(&changed));
     for (path, _, body) in &mut replies {
@@ -318,7 +324,7 @@ fn update_routes_and_note_only() {
     }
     let (url, h) = server(replies);
     let dir = fixture(&url);
-    assert!(run(&dir, &["adopt", KEY]).status.success());
+    assert!(run(&dir, &["manage", KEY]).status.success());
     let path = dir.path().join("mailops.toml");
     let text = std::fs::read_to_string(&path)
         .unwrap()
@@ -376,7 +382,7 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
     };
     let signal = TempDir::new().unwrap();
     let marker = signal.path().join("request");
-    let mut script = adopt_then_observe(3);
+    let mut script = manage_then_observe(3);
     script.extend([
         ("GET /api/aliases/3", 200, ALIAS.into()),
         (
@@ -447,14 +453,14 @@ fn dns_diff_flags_unexpected_mx_without_touching_real_dns() {
 
 #[test]
 fn description_edit_sends_only_note_and_converges() {
-    let mut replies = adopt_then_observe(3);
+    let mut replies = manage_then_observe(3);
     replies.push(("PATCH /api/aliases/3", 200, "{}".into()));
     let updated = ALIAS.replace("General", "New");
     replies.extend(snapshot(&updated));
     replies.extend(bulk_one(&updated, true));
     let (url, h) = server(replies);
     let dir = fixture(&url);
-    assert!(run(&dir, &["adopt", KEY]).status.success());
+    assert!(run(&dir, &["manage", KEY]).status.success());
     let path = dir.path().join("mailops.toml");
     std::fs::write(
         &path,
@@ -655,7 +661,7 @@ fn drift_cross_checks_managed_alias_with_direct_get() {
             "u{i}@mail.example.org,,True,personal@example.com\n"
         ))
     }
-    let mut script = adoption();
+    let mut script = lookup_alias();
     script.extend(bulk(&rows));
     script.push((
         "GET /api/aliases/3 ",
@@ -664,7 +670,7 @@ fn drift_cross_checks_managed_alias_with_direct_get() {
     ));
     let (url, h) = server(script);
     let dir = fixture(&url);
-    assert!(run(&dir, &["adopt", KEY]).status.success());
+    assert!(run(&dir, &["manage", KEY]).status.success());
     let o = run(&dir, &["drift", "--json"]);
     assert_eq!(o.status.code(), Some(4), "{o:?}");
     assert!(String::from_utf8_lossy(&o.stdout).contains("Changed inquiries"));
@@ -685,7 +691,7 @@ fn read_retries_are_bounded() {
 
 #[test]
 fn rate_limited_toggle_is_read_back_but_never_replayed() {
-    let mut script = adopt_then_observe(3);
+    let mut script = manage_then_observe(3);
     script.extend([
         ("GET /api/aliases/3 ", 200, ALIAS.into()),
         ("POST /api/aliases/3/toggle", 429, SECRET.into()),
@@ -735,7 +741,7 @@ fn identical_address_with_replaced_id_is_still_drift() {
             "u{i}@mail.example.org,,True,personal@example.com\n"
         ))
     }
-    let mut script = adoption();
+    let mut script = lookup_alias();
     script.extend(bulk(&rows));
     script.push(("GET /api/aliases/3 ", 400, SECRET.into()));
     script.extend(
@@ -745,7 +751,7 @@ fn identical_address_with_replaced_id_is_still_drift() {
     );
     let (url, h) = server(script);
     let dir = fixture(&url);
-    assert!(run(&dir, &["adopt", KEY]).status.success());
+    assert!(run(&dir, &["manage", KEY]).status.success());
     let o = run(&dir, &["drift", "--json"]);
     assert_eq!(o.status.code(), Some(4), "{o:?}");
     assert!(String::from_utf8_lossy(&o.stdout).contains("ID changed"));
@@ -913,7 +919,7 @@ fn import_and_edit(url: &str) -> TempDir {
         &["import", "--provider", "simplelogin", "--base-url", url],
     );
     assert!(result.status.success(), "{result:?}");
-    assert!(run(&dir, &["adopt", KEY]).status.success());
+    assert!(run(&dir, &["manage", KEY]).status.success());
     let path = dir.path().join("mailops.toml");
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(path, text.replace("General inquiries", "Updated inquiries")).unwrap();
@@ -974,7 +980,7 @@ fn bulk_review_rejects_unmanaged_change_or_replaced_managed_id() {
     for replaced in [false, true] {
         let rows = large_account();
         let mut script = bulk(&rows);
-        script.extend(adoption());
+        script.extend(lookup_alias());
         script.extend(reviewed_inventory(&rows, ALIAS));
         if replaced {
             script.extend(bulk(&rows));
@@ -1053,5 +1059,135 @@ fn saved_full_inventory_still_verifies_every_id() {
     let stale = run(&dir, &args);
     assert_eq!(stale.status.code(), Some(2), "{stale:?}");
     assert!(String::from_utf8_lossy(&stale.stderr).contains("stale plan"));
+    h.join().unwrap();
+}
+
+fn local_state(dir: &TempDir) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(dir.path().join(".mailops/mailops.toml.json")).unwrap())
+        .unwrap()
+}
+
+fn release_offline(dir: &TempDir, resource: &str) -> serde_json::Value {
+    let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+        .current_dir(dir)
+        .env_remove("SIMPLELOGIN_API_KEY")
+        .args(["unmanage", resource, "--json"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{o:?}");
+    serde_json::from_slice(&o.stdout).unwrap()
+}
+
+#[test]
+fn manage_unmanage_are_idempotent_and_domain_ownership_is_independent() {
+    let mut script = lookup_alias();
+    script.extend(lookup_alias());
+    script.push(snapshot(ALIAS)[1].clone());
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    let config = dir.path().join("mailops.toml");
+    let before = std::fs::read(&config).unwrap();
+    for changed in [true, false] {
+        let o = run(&dir, &["manage", KEY, "--json"]);
+        assert!(o.status.success(), "{o:?}");
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(v, serde_json::json!({"managed":KEY,"changed":changed}));
+        assert_eq!(local_state(&dir)["ownership_revision"], 1);
+    }
+    let domain = "mail.example.org";
+    assert!(run(&dir, &["manage", domain]).status.success());
+    assert!(h.join().unwrap().iter().all(|s| s.starts_with("GET ")));
+    let state = local_state(&dir);
+    assert_eq!(state["managed"][domain]["id"], "4");
+    assert_eq!(state["managed"][KEY]["id"], "3");
+    for changed in [true, false] {
+        assert_eq!(
+            release_offline(&dir, domain),
+            serde_json::json!({"unmanaged":domain,"changed":changed})
+        );
+        let state = local_state(&dir);
+        assert_eq!(state["ownership_revision"], 3);
+        assert_eq!(state["managed"][KEY]["id"], "3");
+        assert!(state["managed"].get(domain).is_none());
+    }
+    assert_eq!(release_offline(&dir, KEY)["changed"], true);
+    assert_eq!(local_state(&dir)["managed"], serde_json::json!({}));
+    assert_eq!(std::fs::read(config).unwrap(), before);
+}
+
+#[test]
+fn old_state_and_adopt_remain_usable_and_release_preserves_history() {
+    let (url, h) = server(lookup_alias());
+    let dir = fixture(&url);
+    assert!(run(&dir, &["adopt", KEY]).status.success());
+    h.join().unwrap();
+    let mut old = local_state(&dir);
+    old.as_object_mut().unwrap().remove("ownership_revision");
+    let target = serde_json::json!({"id":"3","enabled":true,"description":"old","mailboxes":["personal@example.com"]});
+    old["journal"] = serde_json::json!([{"status":"completed","action":{"account":"simplelogin","resource":KEY,"operation":"update","before":target,"after":target}}]);
+    std::fs::write(
+        dir.path().join(".mailops/mailops.toml.json"),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("mailops.toml"),
+        EXAMPLE.split("[domains.").next().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(release_offline(&dir, KEY)["changed"], true);
+    let state = local_state(&dir);
+    assert_eq!(state["managed"], serde_json::json!({}));
+    assert_eq!(state["journal"], old["journal"]);
+    assert_eq!(state["ownership_revision"], 1);
+}
+
+#[test]
+fn releasing_and_rebinding_same_id_invalidates_reviewed_plan() {
+    let mut script = manage_then_observe(1);
+    script.extend(lookup_alias());
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    prepare_toggle(&dir);
+    assert_eq!(release_offline(&dir, KEY)["changed"], true);
+    assert!(run(&dir, &["manage", KEY]).status.success());
+    h.join().unwrap();
+    let o = run(&dir, &["apply", "review.plan", "--yes"]);
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("ownership changed"));
+}
+
+#[test]
+fn manage_cannot_replace_an_existing_id() {
+    let mut script = lookup_alias();
+    script.push(snapshot(&ALIAS.replace("\"id\":3", "\"id\":4"))[2].clone());
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    assert!(run(&dir, &["manage", KEY]).status.success());
+    let before = local_state(&dir);
+    assert_eq!(run(&dir, &["manage", KEY]).status.code(), Some(1));
+    assert_eq!(local_state(&dir), before);
+    h.join().unwrap();
+}
+
+#[test]
+fn released_alias_with_drift_requires_explicit_management() {
+    let mut script = lookup_alias();
+    script.extend(snapshot(&ALIAS.replace("General", "Changed")));
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    assert!(run(&dir, &["manage", KEY]).status.success());
+    release_offline(&dir, KEY);
+    let o = run(&dir, &["plan", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let p: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(p["actions"], serde_json::json!([]));
+    assert_eq!(p["managed"], 0);
+    assert!(
+        p["conflicts"][0]
+            .as_str()
+            .unwrap()
+            .contains("mailops manage")
+    );
     h.join().unwrap();
 }
