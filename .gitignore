@@ -1,0 +1,8 @@
+/target
+/dist
+/result*
+.mailops/
+mailops.toml
+*.plan
+*.plan.json
+.env*
