@@ -117,3 +117,34 @@ fn gmail_import_keeps_senders_separate_from_forwarding() {
     );
     reject("gmail", vec![get("GET /gmail/", json!({"sendAs":[]}))]);
 }
+
+#[test]
+fn graph_pins_continuation_and_tracks_proxy_assignments() {
+    let first = |url: &str| {
+        get(
+            "GET /v1.0/users?$select=id,accountEnabled,proxyAddresses",
+            json!({"value":[{"id":"a","accountEnabled":true,"proxyAddresses":[]}],"@odata.nextLink":url}),
+        )
+    };
+    let pages = |alias: &str| {
+        vec![
+            first("FIXTURE_ORIGIN/v1.0/users?$skiptoken=x"),
+            get(
+                "GET /v1.0/users?$skiptoken=x",
+                json!({"value":[{"id":"b","accountEnabled":true,"proxyAddresses":["SMTP:box@example.org",alias,"SIP:private@example.org"]}]}),
+            ),
+        ]
+    };
+    roundtrip(
+        "microsoft365",
+        pages("smtp:hello@example.org"),
+        pages("smtp:other@example.org"),
+        "aliases.hello",
+    );
+    reject(
+        "microsoft365",
+        vec![first(
+            "https://untrusted.example.org/v1.0/users?$skiptoken=x",
+        )],
+    );
+}
