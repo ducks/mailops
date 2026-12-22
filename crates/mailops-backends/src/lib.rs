@@ -3,6 +3,7 @@ use mailops_core::Account;
 use mailops_provider::*;
 
 mod addyio;
+mod auth;
 mod cloudflare;
 pub mod http;
 mod stalwart;
@@ -32,7 +33,7 @@ macro_rules! backends {
         }
         pub fn client(a: &Account) -> Result<Backend> {
             resolve(a)?;
-            let key = std::env::var(&a.api_key_env).map_err(|_| format!("set {}", a.api_key_env))?;
+            let key = auth::token(a)?;
             match a.kind.as_str() {
                 $(stringify!($module) => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
                 _ => Err("unsupported provider type".into()),

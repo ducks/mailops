@@ -1254,3 +1254,28 @@ fn audit_uses_export_and_keeps_state_untouched() {
     assert!(!dir.path().join(".mailops").exists());
     h.join().unwrap();
 }
+
+#[test]
+fn credentials_are_pinned_to_the_operator_configured_endpoint() {
+    let (url, h) = server(snapshot(ALIAS));
+    let dir = fixture(&url);
+    let invoke = |endpoint: &str, args: &[&str]| {
+        let helper = serde_json::json!({"SIMPLELOGIN_API_KEY":{"provider":"simplelogin","base_url":endpoint,"argv":["/bin/echo",SECRET]}});
+        let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+            .current_dir(dir.path())
+            .env_remove("SIMPLELOGIN_API_KEY")
+            .env("MAILOPS_AUTH_HELPERS", helper.to_string())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            !String::from_utf8_lossy(&o.stdout).contains(SECRET)
+                && !String::from_utf8_lossy(&o.stderr).contains(SECRET)
+        );
+        o.status.code()
+    };
+    assert_eq!(invoke("wrong", &["validate"]), Some(0));
+    assert_eq!(invoke("wrong", &["aliases", "list"]), Some(3));
+    assert_eq!(invoke(&url, &["aliases", "list"]), Some(0));
+    h.join().unwrap();
+}
