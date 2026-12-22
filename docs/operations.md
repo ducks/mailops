@@ -4,7 +4,7 @@
 
 Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state. Use version = 1. Unknown fields, unresolved or repeated destinations, duplicate addresses and cross-account references fail validation. Use lowercase ASCII domain names, punycode for international domains, and lowercase unquoted email local parts. Quote TOML keys containing dots. Mailbox comparisons are case-insensitive. Account and mailbox labels use ASCII letters, digits, underscores and hyphens.
 
-- Each providers.NAME needs type = "simplelogin" and api_key_env naming a variable. Optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
+- Each providers.NAME needs a supported type and api_key_env naming a variable. See docs/addyio.md, docs/cloudflare.md and docs/stalwart.md for endpoint formats and limitations. For SimpleLogin, type = "simplelogin" and optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
 - Each mailboxes.NAME has provider and address. These are references to existing mailboxes. Verify them in the dashboard first. New routing to unverified destinations is blocked.
 - Each domains."example.org" has provider, optional catch_all and optional default_mailbox. Omission preserves the corresponding remote value. The default represents the full single destination for the domain. Changing it can replace multiple destinations. Review all before and after routes. Public alias domains can group existing aliases without domain settings.
 - Each nested aliases.NAME requires enabled and a nonempty mailboxes array. description maps to the note. Omission leaves an existing note untouched. An empty string clears it. Import normalizes null notes to empty strings. Routes are treated as sets.
@@ -12,7 +12,13 @@ Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state.
 
 Use one file per environment. Multi-file merging is deferred. Import creates box_ID references, preserves supported alias properties and reports omitted settings. Unselected addresses may still be visible in provider responses and private plan snapshots. Only single domain defaults are modeled. PGP, pinning, display names, activity, reverse aliases, random prefixes and provider-specific policies are outside reconciliation. Import does not transfer those settings.
 
-## Bulk reads and provider IDs
+## Multiple providers
+
+Import creates a single account in a new file. For multiple accounts, import to separate paths using --config and combine the tables locally. Keep a single version header and unique provider and mailbox labels. Adjust all references after renaming labels. Each domain belongs to a single account. Duplicate mailbox addresses across accounts are rejected. Validate the combined file before reviewing a plan.
+
+Read-only settings are assertions. A difference creates a conflict even after manage. Correct it at the provider or update the declaration before applying any changes. Unsupported settings fail validation. Activity inspection requires SimpleLogin for every selected account. Provider access, saved plans and journals can expose inventory from every configured account.
+
+## SimpleLogin bulk reads and provider IDs
 
 SimpleLogin import uses one mailbox request, one domain request and one alias CSV export. The CSV stays in memory. Selection filters run locally. The export omits aliases scheduled for deletion and has no provider alias IDs. If a self-hosted server returns 404 or 405 for export, MailOps uses the paginated API. Malformed exports stop the import.
 
@@ -93,6 +99,6 @@ Records renders proposed zone lines offline. Check queries only supplied names a
 
 ## Trying a real account
 
-A second account is optional. Import, inventory, plan, drift and status use GET requests. Manage reads the provider and updates local ownership. Unmanage runs offline. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
+A second account is optional. SimpleLogin, addy.io and Cloudflare inventory use GET requests. Stalwart sends read-only JMAP queries and object lookups via POST. Manage reads the provider and updates local ownership. Unmanage runs offline. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
 
 Review every change in the plan before running `mailops apply reviewed.plan --yes`. Approval covers the whole plan. Verify the result with `mailops drift` and the provider dashboard.

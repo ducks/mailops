@@ -24,6 +24,7 @@ Start in tests/workflow.rs and follow the description edit through these files.
 | crates/mailops-cli/src/main.rs | Parse commands, resolve accounts, load configuration and present results |
 | crates/mailops-core/src/lib.rs | Parse strict versioned TOML and validate references and capabilities |
 | crates/mailops-provider/src/lib.rs | Define normalized snapshots, capabilities, actions and provider traits |
+| crates/mailops-backends/src/ | Registry, bearer transport and adapters for addy.io, Cloudflare and Stalwart |
 | crates/mailops-simplelogin/src/lib.rs | Authenticate, paginate and normalize remote responses |
 | crates/mailops-core/src/import.rs | Convert inventory into declarations without claiming ownership |
 | crates/mailops-core/src/plan.rs | Compare desired configuration, observed inventory and managed IDs |

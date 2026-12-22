@@ -101,3 +101,22 @@ fn missing_page_refuses_import() {
     assert!(!dir.path().join("mailops.toml").exists());
     h.join().unwrap();
 }
+
+#[test]
+fn mixed_accounts_use_separate_credentials_and_endpoints() {
+    let (simple, h1) = server(snapshot(ALIAS));
+    let (addy, h2) = bearer(inventory(true, "Old", 0));
+    let dir = fixture(&simple);
+    let path = dir.path().join("mailops.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path,format!("{config}\n[providers.second]\ntype = \"addyio\"\napi_key_env = \"ADDYIO_API_KEY\"\nbase_url = \"{addy}\"\n")).unwrap();
+    let o = run(&dir, &["aliases", "list", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    assert!(
+        h1.join()
+            .unwrap()
+            .iter()
+            .all(|r| !r.contains("mock-bearer"))
+    );
+    assert!(h2.join().unwrap().iter().all(|r| !r.contains(SECRET)));
+}

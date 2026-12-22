@@ -2,19 +2,22 @@
 
 **Email as Code.** GitOps for your inbox.
 
-MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. SimpleLogin is the first backend. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
+MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
 
 This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
-For Stalwart JMAP inventory see docs/stalwart.md.
+| Provider type | Supported workflow | Setup |
+| --- | --- | --- |
+| simplelogin | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md |
+| addyio | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md |
+| cloudflare | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md |
+| stalwart | Inspect, import and check drift for user aliases via JMAP | docs/stalwart.md |
+
+Run `mailops providers --json` for the installed capability matrix. The three new adapters are experimental and tested with offline fixtures. Read-only differences block apply.
 
 For contributors and coding agents, start with docs/agents.md for an offline walkthrough and a map of the code.
 
-For addy.io setup and limitations see docs/addyio.md.
-
 ## Install
-
-See docs/cloudflare.md for read-only Cloudflare Email Routing.
 
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
