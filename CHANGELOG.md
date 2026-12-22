@@ -1,3 +1,7 @@
+# 20261222.0.3 — unreleased
+
+Add read-only account diagnostics with an offline configuration check.
+
 # 20261222.0.2 — unreleased
 
 Consolidate the workspace into mailops, mailops-core and mailops-provider. Move SimpleLogin alongside the other adapters. Add offline archive and installation checks and a manual crates.io release workflow.

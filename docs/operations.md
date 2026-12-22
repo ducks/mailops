@@ -106,3 +106,7 @@ Records renders proposed zone lines offline. Check queries only supplied names a
 A second account is optional. SimpleLogin, addy.io and Cloudflare inventory use GET requests. Stalwart sends read-only JMAP queries and object lookups via POST. Manage reads the provider and updates local ownership. Unmanage runs offline. Treat the key as write-capable even during read-only use. Review the endpoint before loading credentials. Keep inventory and plans private.
 
 Review every change in the plan before running `mailops apply reviewed.plan --yes`. Approval covers the whole plan. Verify the result with `mailops drift` and the provider dashboard.
+
+## Account diagnostics
+
+Before import, try `mailops doctor --provider simplelogin` or supply another provider type. This mode ignores local TOML and accepts the same --base-url and --api-key-env overrides as import. It never creates a file. Run `mailops doctor --offline` to validate a configuration without reading credentials or executing helpers. Run `mailops doctor` on trusted settings to attempt read-only discovery for each account. This may read the entire account and consume API quota. It never tests writes. The report includes account labels, provider types and credential variable names. Review it before sharing. Invalid settings exit 2. A failed client or inventory probe exits 3 after checking the other accounts. Add --json for scripts.

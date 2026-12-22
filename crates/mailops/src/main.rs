@@ -2,6 +2,7 @@ mod activity;
 mod apply;
 mod audit;
 mod dns;
+mod doctor;
 mod storage;
 use clap::{Parser, Subcommand};
 use mailops_core::provider::{Map, Provider, Result, Snapshot};
@@ -31,6 +32,19 @@ enum Command {
         /// Also read retained activity where supported (extra requests).
         #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
         activity_days: Option<u32>,
+    },
+    /// Validate settings and check inventory access for every account.
+    Doctor {
+        /// Check one provider before import, without reading a configuration file.
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long, requires = "provider")]
+        base_url: Option<String>,
+        #[arg(long, requires = "provider")]
+        api_key_env: Option<String>,
+        /// Skip credentials, helpers and network requests.
+        #[arg(long)]
+        offline: bool,
     },
     Init,
     Validate,
@@ -174,15 +188,22 @@ fn local(e: impl std::fmt::Display) -> (u8, String) {
     (1, e.to_string())
 }
 async fn run(cli: &Cli) -> Outcome {
-    if let Command::Import {
+    if let Command::Doctor {
+        provider: Some(provider),
+        base_url,
+        api_key_env,
+        ..
+    }
+    | Command::Import {
         provider,
         base_url,
         api_key_env,
-        domain,
-        alias,
+        ..
     } = &cli.command
     {
-        if cli.config.try_exists().map_err(local)? {
+        if matches!(cli.command, Command::Import { .. })
+            && cli.config.try_exists().map_err(local)?
+        {
             return Err(local("configuration already exists"));
         }
         let (env, warning) = defaults(provider).map_err(invalid)?;
@@ -199,6 +220,12 @@ async fn run(cli: &Cli) -> Outcome {
             domains: Map::new(),
         };
         empty.validate(resolve).map_err(invalid)?;
+        if let Command::Doctor { offline, .. } = cli.command {
+            return Ok(doctor::run(&empty, offline).await);
+        }
+        let Command::Import { alias, domain, .. } = &cli.command else {
+            unreachable!()
+        };
         let caps = resolve(&a).map_err(invalid)?;
         let s = client(&a)
             .map_err(remote)?
@@ -228,6 +255,9 @@ async fn run(cli: &Cli) -> Outcome {
     let config =
         Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
     config.validate(resolve).map_err(invalid)?;
+    if let Command::Doctor { offline, .. } = cli.command {
+        return Ok(doctor::run(&config, offline).await);
+    }
     if let Command::Audit { activity_days, .. } = cli.command {
         return audit::run(&config, activity_days).await;
     }
@@ -489,6 +519,9 @@ async fn main() -> ExitCode {
                 } else {
                     human(&v, 0)
                 }
+            }
+            if matches!(cli.command, Command::Doctor { .. }) && v["ok"] == false {
+                return ExitCode::from(3);
             }
             if matches!(cli.command, Command::Drift | Command::Dns { .. }) && v["drift"] == true {
                 ExitCode::from(4)

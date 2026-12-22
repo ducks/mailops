@@ -1337,3 +1337,52 @@ fn identity_assertions_are_provider_specific_and_unique() {
         assert_eq!(run(&dir, &["validate"]).status.success(), valid);
     }
 }
+
+#[test]
+fn doctor_before_import_is_read_only() {
+    let dir = TempDir::new().unwrap();
+    let (url, h) = server(bulk_one(ALIAS, false));
+    let o = run(
+        &dir,
+        &[
+            "doctor",
+            "--provider",
+            "simplelogin",
+            "--base-url",
+            &url,
+            "--json",
+        ],
+    );
+    assert!(o.status.success(), "{o:?}");
+    assert!(!String::from_utf8_lossy(&o.stdout).contains('@'));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    h.join().unwrap();
+}
+
+#[test]
+fn doctor_reports_every_account_without_exporting_inventory() {
+    let (url, h) = server(bulk_one(ALIAS, false));
+    let dir = fixture(&url);
+    let path = dir.path().join("mailops.toml");
+    let mut config = std::fs::read_to_string(&path).unwrap();
+    config.push_str(
+        "\n[providers.absent]\ntype='simplelogin'\napi_key_env='MAILOPS_TEST_UNSET_90428'\n",
+    );
+    std::fs::write(path, config).unwrap();
+    assert!(run(&dir, &["doctor", "--offline"]).status.success());
+    let o = run(&dir, &["doctor", "--json"]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(!String::from_utf8_lossy(&o.stdout).contains('@'));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["accounts"]["simplelogin"]["status"], "inventory readable");
+    assert_eq!(v["ok"], false);
+    assert!(!dir.path().join(".mailops").exists());
+    h.join().unwrap();
+}
+#[test]
+fn doctor_redacts_failed_probes() {
+    let (url, h) = server(vec![("GET /api/v2/mailboxes", 403, SECRET.into())]);
+    let dir = fixture(&url);
+    assert_eq!(run(&dir, &["doctor"]).status.code(), Some(3));
+    h.join().unwrap();
+}
