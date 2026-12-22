@@ -1,6 +1,7 @@
 mod activity;
 mod apply;
 mod audit;
+mod demo;
 mod dns;
 mod doctor;
 mod storage;
@@ -46,6 +47,8 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// Rehearse import, ownership, plan, apply and drift in memory.
+    Demo,
     Init,
     Validate,
     Providers,
@@ -244,6 +247,7 @@ async fn run(cli: &Cli) -> Outcome {
         );
     }
     match &cli.command {
+        Command::Demo => return demo::run().await.map_err(local),
         Command::Dns { command } => return dns::run(command),
         Command::Providers => return Ok(json!(providers())),
         Command::Init => {
@@ -503,6 +507,8 @@ async fn main() -> ExitCode {
         Ok(v) => {
             if cli.json {
                 println!("{v}")
+            } else if matches!(cli.command, Command::Demo) {
+                demo::print(&v)
             } else if let Command::Audit { details, .. } = cli.command {
                 audit::print(&v, details)
             } else {

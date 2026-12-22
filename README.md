@@ -39,6 +39,10 @@ Or use Nix with flakes enabled. Run `nix run . -- providers`, `nix develop`, `ni
 
 For an offline tour after dependency setup, run `make demo`. The example uses reserved domains. `cargo test --locked --offline --test workflow` rehearses provider operations on loopback.
 
+## Try it offline
+
+Run `mailops demo` from any directory. It imports a synthetic account into memory, manages one address, changes its routing, verifies the simulated update and detects an external change. No credentials, network or files are used. Add `--json` to inspect the actions. After configuring an account, use `mailops doctor --offline` to check the file or `mailops doctor` to probe read access.
+
 ## Import a SimpleLogin account
 
 In SimpleLogin settings, generate a dedicated API key. Supply it through your secret manager as SIMPLELOGIN_API_KEY. See https://simplelogin.io/docs/ and docs/plan.md for API details. Run the following in an empty private directory.

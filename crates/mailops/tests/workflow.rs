@@ -1386,3 +1386,21 @@ fn doctor_redacts_failed_probes() {
     assert_eq!(run(&dir, &["doctor"]).status.code(), Some(3));
     h.join().unwrap();
 }
+
+#[test]
+fn offline_demo_converges_then_detects_external_change() {
+    let dir = TempDir::new().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+        .current_dir(dir.path())
+        .env_clear()
+        .args(["demo", "--json"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["completed"], 1);
+    assert_eq!(v["converged"], true);
+    assert_eq!(v["external_drift"][0]["operation"], "toggle");
+    assert_eq!(v["external_drift"][0]["after"]["enabled"], true);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
