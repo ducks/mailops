@@ -12,6 +12,8 @@ For addy.io setup and limitations see docs/addyio.md.
 
 ## Install
 
+See docs/cloudflare.md for read-only Cloudflare Email Routing.
+
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
 ```sh
