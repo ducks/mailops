@@ -10,6 +10,8 @@ For contributors and coding agents, start with docs/agents.md for an offline wal
 
 ## Install
 
+See docs/cloudflare.md for read-only Cloudflare Email Routing.
+
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
 ```sh

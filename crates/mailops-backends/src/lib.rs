@@ -2,6 +2,7 @@
 use mailops_core::Account;
 use mailops_provider::*;
 
+mod cloudflare;
 pub mod http;
 use mailops_simplelogin as simplelogin;
 
@@ -70,4 +71,5 @@ macro_rules! backends {
 }
 backends! {
     simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
+    cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
 }
