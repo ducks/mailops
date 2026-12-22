@@ -115,6 +115,24 @@ pub fn plan(
         conflicts: vec![],
         unmanaged: vec![],
     };
+    for (account, items) in &c.identities {
+        let actual: std::collections::BTreeMap<_, _> = observed
+            .get(account)
+            .ok_or("missing account inventory")?
+            .identities
+            .iter()
+            .map(|i| (i.key(), i))
+            .collect();
+        for item in items {
+            if actual.get(&item.key()).copied() != Some(item) {
+                let (kind, address) = item.key();
+                p.conflict(
+                    &format!("{account} {kind} {address}"),
+                    "read-only identity changed or missing",
+                );
+            }
+        }
+    }
     let address = |n: &str| c.mailboxes[n].address.to_ascii_lowercase();
     for (n, m) in &c.mailboxes {
         let s = observed

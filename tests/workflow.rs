@@ -21,6 +21,11 @@ fn run(dir: &TempDir, args: &[&str]) -> Output {
         .env("ADDYIO_API_KEY", "mock-bearer")
         .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
         .env("STALWART_API_TOKEN", "mock-bearer")
+        .env("FASTMAIL_API_TOKEN", "mock-bearer")
+        .env("GOOGLE_WORKSPACE_ACCESS_TOKEN", "mock-bearer")
+        .env("GMAIL_ACCESS_TOKEN", "mock-bearer")
+        .env("MICROSOFT365_ACCESS_TOKEN", "mock-bearer")
+        .env("PROTON_SCIM_TOKEN", "mock-bearer")
         .args(args)
         .output()
         .unwrap();
@@ -101,6 +106,10 @@ fn authenticated_server(
     let handle = thread::spawn(move || {
         let mut requests = vec![];
         for (path, status, data) in replies {
+            let data = data.replace(
+                "FIXTURE_ORIGIN",
+                &format!("http://{}", listener.local_addr().unwrap()),
+            );
             let (mut stream, _) = listener.accept().unwrap();
             let mut buf = vec![0; 16384];
             let n = stream.read(&mut buf).unwrap();
@@ -415,6 +424,11 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
         .env("ADDYIO_API_KEY", "mock-bearer")
         .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
         .env("STALWART_API_TOKEN", "mock-bearer")
+        .env("FASTMAIL_API_TOKEN", "mock-bearer")
+        .env("GOOGLE_WORKSPACE_ACCESS_TOKEN", "mock-bearer")
+        .env("GMAIL_ACCESS_TOKEN", "mock-bearer")
+        .env("MICROSOFT365_ACCESS_TOKEN", "mock-bearer")
+        .env("PROTON_SCIM_TOKEN", "mock-bearer")
         .args(args)
         .spawn()
         .unwrap();
@@ -1279,3 +1293,6 @@ fn credentials_are_pinned_to_the_operator_configured_endpoint() {
     assert_eq!(invoke(&url, &["aliases", "list"]), Some(0));
     h.join().unwrap();
 }
+
+#[path = "providers/inspection.rs"]
+mod inspection;

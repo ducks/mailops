@@ -86,6 +86,10 @@ enum Command {
         #[arg(long)]
         acknowledge: bool,
     },
+    Identities {
+        #[command(subcommand)]
+        command: List,
+    },
     Aliases {
         #[command(subcommand)]
         command: AliasCommand,
@@ -188,6 +192,7 @@ async fn run(cli: &Cli) -> Outcome {
             base_url: base_url.clone(),
         };
         let empty = Config {
+            identities: Map::new(),
             version: 1,
             providers: Map::from([(provider.clone(), a.clone())]),
             mailboxes: Map::new(),
@@ -208,7 +213,7 @@ async fn run(cli: &Cli) -> Outcome {
         c.validate(resolve).map_err(invalid)?;
         save(&cli.config, c.render().map_err(invalid)?.as_bytes(), false).map_err(local)?;
         return Ok(
-            json!({"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
+            json!({"imported_identities":c.identities.values().map(Vec::len).sum::<usize>(),"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
         );
     }
     match &cli.command {
@@ -357,6 +362,7 @@ async fn run(cli: &Cli) -> Outcome {
         out.insert(
             account,
             match cli.command {
+                Command::Identities { .. } => json!(s.identities),
                 Command::Aliases { .. } => json!(s.aliases),
                 Command::Domains { .. } => json!(s.domains),
                 Command::Mailboxes { .. } => json!(s.mailboxes),

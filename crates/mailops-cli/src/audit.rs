@@ -16,6 +16,42 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
         let mut findings: Map<Vec<String>> = Map::new();
         let mut add =
             |kind: &str, key: &str| findings.entry(kind.into()).or_default().push(key.into());
+        use mailops_provider::{Identity, MaskState, Verification};
+        for item in &inventory.identities {
+            match item {
+                Identity::MaskedEmail {
+                    address,
+                    state,
+                    description,
+                } => {
+                    if *state == MaskState::Disabled {
+                        add("disabled_masked_addresses", address)
+                    }
+                    if description.trim().is_empty() {
+                        add("missing_descriptions", address)
+                    }
+                }
+                Identity::DirectoryUser {
+                    address,
+                    active: false,
+                } => add("inactive_directory_users", address),
+                Identity::SendAs {
+                    address,
+                    verification: Verification::Pending,
+                    ..
+                }
+                | Identity::ForwardingDestination {
+                    address,
+                    verification: Verification::Pending,
+                } => add("pending_verification", address),
+                Identity::AutoForward {
+                    address,
+                    destination: Some(_),
+                    ..
+                } => add("automatic_forwarding", address),
+                _ => (),
+            }
+        }
         for (address, alias) in &inventory.aliases {
             if !alias.enabled {
                 add("disabled_aliases", address)
@@ -84,7 +120,7 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
             }
         };
         let counts: Map<_> = findings.iter().map(|(k, v)| (k.clone(), v.len())).collect();
-        accounts.insert(name.clone(),json!({"inventory":{"aliases":inventory.aliases.len(),"mailboxes":inventory.mailboxes.len(),"domains":inventory.domains.len()},"activity":activity,"activity_days":days,"counts":counts,"findings":findings}));
+        accounts.insert(name.clone(),json!({"inventory":{"identities":inventory.identities.len(),"aliases":inventory.aliases.len(),"mailboxes":inventory.mailboxes.len(),"domains":inventory.domains.len()},"activity":activity,"activity_days":days,"counts":counts,"findings":findings}));
     }
     Ok(json!({"accounts":accounts}))
 }
@@ -93,8 +129,8 @@ pub fn print(report: &Value, details: bool) {
     for (name, r) in report["accounts"].as_object().unwrap() {
         let i = &r["inventory"];
         println!(
-            "{name}  {} aliases, {} domains, {} mailboxes",
-            i["aliases"], i["domains"], i["mailboxes"]
+            "{name}  {} aliases, {} domains, {} mailboxes, {} identities",
+            i["aliases"], i["domains"], i["mailboxes"], i["identities"]
         );
         match r["activity"].as_str() {
             Some("unsupported") => println!("  Activity unavailable"),

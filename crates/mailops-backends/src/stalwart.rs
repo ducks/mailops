@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub const CAPS: Capabilities = Capabilities {
+    read_only_identities: None,
     alias_activity: Unsupported,
     alias_create: Unsupported,
     disabled_create: Unsupported,

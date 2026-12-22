@@ -10,6 +10,7 @@ pub fn import(
     aliases: &[String],
 ) -> Result<(Config, Vec<String>)> {
     let mut c = Config {
+        identities: Map::new(),
         version: 1,
         providers: Map::from([(name.to_owned(), account)]),
         domains: Map::new(),
@@ -21,13 +22,33 @@ pub fn import(
         names.insert(address.clone(), format!("box_{}", m.id));
     }
     let filtered = !domains.is_empty() || !aliases.is_empty();
+    let selected: Vec<_> = s
+        .identities
+        .iter()
+        .filter(|i| {
+            let address = i.key().1;
+            !filtered
+                || aliases.iter().any(|a| a == address)
+                || domains.iter().any(|d| address.ends_with(&format!("@{d}")))
+        })
+        .cloned()
+        .collect();
+    if !selected.is_empty() {
+        c.identities.insert(name.into(), selected);
+    }
     for d in domains {
-        if !s.domains.contains_key(d) && !s.aliases.keys().any(|a| a.ends_with(&format!("@{d}"))) {
+        if !s.domains.contains_key(d)
+            && !s
+                .identities
+                .iter()
+                .any(|i| i.key().1.ends_with(&format!("@{d}")))
+            && !s.aliases.keys().any(|a| a.ends_with(&format!("@{d}")))
+        {
             return Err(format!("unknown domain {d:?}"));
         }
     }
     for a in aliases {
-        if !s.aliases.contains_key(a) {
+        if !s.aliases.contains_key(a) && !s.identities.iter().any(|i| i.key().1 == a) {
             return Err(format!("unknown alias {a:?}"));
         }
     }

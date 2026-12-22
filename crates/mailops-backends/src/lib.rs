@@ -5,6 +5,7 @@ use mailops_provider::*;
 mod addyio;
 mod auth;
 mod cloudflare;
+mod fastmail;
 pub mod http;
 mod stalwart;
 use mailops_simplelogin as simplelogin;
@@ -73,8 +74,35 @@ macro_rules! backends {
     }
 }
 backends! {
+    fastmail => Fastmail, "FASTMAIL_API_TOKEN", "Read-only Masked Email identities. Disabled addresses deliver to trash. Pending addresses can expire.";
     addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
     simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
     cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
     stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
+}
+
+const INSPECTION: Capabilities = Capabilities {
+    read_only_identities: None,
+    alias_activity: Support::Unsupported,
+    alias_create: Support::Unsupported,
+    disabled_create: Support::Unsupported,
+    routing: Support::Unsupported,
+    combined_alias_update: false,
+    description: Support::Unsupported,
+    enabled: Support::Unsupported,
+    domains: Support::Unsupported,
+    mailboxes: Support::Unsupported,
+    catch_all: Support::Unsupported,
+    domain_routing: Support::Unsupported,
+    deletion: Support::Unsupported,
+};
+
+fn checked(mut s: Snapshot) -> Result<Snapshot> {
+    s.identities.sort_by(|a, b| a.key().cmp(&b.key()));
+    if s.identities.iter().any(|i| !mailops_core::email(i.key().1))
+        || s.identities.windows(2).any(|a| a[0].key() == a[1].key())
+    {
+        return Err("invalid or duplicate provider identity".into());
+    }
+    Ok(s)
 }

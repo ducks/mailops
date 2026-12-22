@@ -1,0 +1,65 @@
+use super::*;
+use serde_json::{Value, json};
+fn get(path: &'static str, data: Value) -> Reply {
+    (path, 200, data.to_string())
+}
+fn roundtrip(provider: &str, script: Vec<Reply>, changed: Vec<Reply>, needle: &str) {
+    let mut replies = script.clone();
+    replies.extend(script);
+    replies.extend(changed);
+    let (url, h) = bearer(replies);
+    let dir = TempDir::new().unwrap();
+    let o = run(
+        &dir,
+        &["import", "--provider", provider, "--base-url", &url],
+    );
+    assert!(o.status.success(), "{o:?}");
+    let c = std::fs::read_to_string(dir.path().join("mailops.toml")).unwrap();
+    assert!(
+        c.contains(needle) && !c.contains("private@example.org") && !c.contains("mock-bearer"),
+        "{c}"
+    );
+    let o = run(&dir, &["drift"]);
+    assert!(o.status.success(), "{o:?}");
+    let o = run(&dir, &["drift", "--json"]);
+    assert_eq!(o.status.code(), Some(4), "{o:?}");
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["actions"], json!([]));
+    h.join().unwrap();
+}
+fn reject(provider: &str, replies: Vec<Reply>) {
+    let (url, h) = bearer(replies);
+    let dir = TempDir::new().unwrap();
+    let o = run(
+        &dir,
+        &["import", "--provider", provider, "--base-url", &url],
+    );
+    assert_eq!(o.status.code(), Some(3), "{o:?}");
+    assert!(!dir.path().join("mailops.toml").exists());
+    h.join().unwrap();
+}
+fn session(url: &str) -> Reply {
+    get(
+        "GET /jmap/session",
+        json!({"apiUrl":url,"primaryAccounts":{},"accounts":{"u":{"accountCapabilities":{"https://www.fastmail.com/dev/maskedemail":{}}}}}),
+    )
+}
+#[test]
+fn fastmail_preserves_mask_states_and_pins_origin() {
+    let rows = |state: &str| {
+        vec![
+            session("FIXTURE_ORIGIN/jmap/api/"),
+            get(
+                "POST /jmap/api/",
+                json!({"methodResponses":[["MaskedEmail/get",{"accountId":"u","list":[{"id":"m","email":"masked@example.org","state":state,"description":"Shop","url":"private@example.org"}],"notFound":[]},"m"]]}),
+            ),
+        ]
+    };
+    roundtrip(
+        "fastmail",
+        rows("disabled"),
+        rows("enabled"),
+        "masked_email",
+    );
+    reject("fastmail", vec![session("https://untrusted.example.org/")]);
+}
