@@ -87,3 +87,33 @@ fn workspace_manages_no_directory_writes() {
     repeated[1] = repeated[0].clone();
     reject("google-workspace", repeated);
 }
+#[test]
+fn gmail_import_keeps_senders_separate_from_forwarding() {
+    let settings = |enabled: bool| {
+        vec![
+            get(
+                "GET /gmail/v1/users/me/settings/sendAs?fields=",
+                json!({"sendAs":[{"sendAsEmail":"me@example.org","isPrimary":true,"isDefault":true,"signature":"private@example.org"},{"sendAsEmail":"other@example.org","verificationStatus":"pending"}]}),
+            ),
+            get(
+                "GET /gmail/v1/users/me/settings/forwardingAddresses?",
+                json!({"forwardingAddresses":[{"forwardingEmail":"dest@example.org","verificationStatus":"accepted"}]}),
+            ),
+            get(
+                "GET /gmail/v1/users/me/settings/autoForwarding",
+                json!({"enabled":enabled,"emailAddress":"dest@example.org","disposition":"archive"}),
+            ),
+            get(
+                "GET /gmail/v1/users/me/settings/filters?fields=filter(action/forward)",
+                json!({"filter":[{"action":{"forward":"dest@example.org"}},{"criteria":{"from":"private@example.org"}}]}),
+            ),
+        ]
+    };
+    roundtrip(
+        "gmail",
+        settings(true),
+        settings(false),
+        "filter_destinations",
+    );
+    reject("gmail", vec![get("GET /gmail/", json!({"sendAs":[]}))]);
+}

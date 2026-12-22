@@ -48,6 +48,7 @@ pub enum Identity {
         address: String,
         destination: Option<String>,
         disposition: Option<String>,
+        filter_destinations: Vec<String>,
     },
 }
 impl Identity {

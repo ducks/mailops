@@ -120,9 +120,11 @@ impl Config {
                 if let mailops_provider::Identity::AutoForward {
                     destination,
                     disposition,
+                    filter_destinations,
                     ..
                 } = item
                     && (destination.as_deref().is_some_and(|a| !email(a))
+                        || filter_destinations.iter().any(|a| !email(a))
                         || destination.is_some() != disposition.is_some()
                         || disposition.as_deref().is_some_and(|v| {
                             !matches!(v, "leaveInInbox" | "archive" | "trash" | "markRead")
