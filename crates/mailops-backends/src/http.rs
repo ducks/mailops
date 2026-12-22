@@ -25,6 +25,7 @@ pub struct Http {
     base: String,
     client: Client,
     auth: HeaderValue,
+    accept: HeaderValue,
 }
 impl Http {
     pub fn new(base: String, key: &str) -> Result<Self> {
@@ -37,6 +38,7 @@ impl Http {
         Ok(Self {
             base: endpoint(&base)?,
             auth,
+            accept: HeaderValue::from_static("application/json"),
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
                 .redirect(reqwest::redirect::Policy::none())
@@ -44,6 +46,19 @@ impl Http {
                 .build()
                 .map_err(|_| "cannot build HTTP client")?,
         })
+    }
+    pub(crate) fn with_parameter(&self, path: &str, key: &str, value: &str) -> Result<String> {
+        let mut url = reqwest::Url::parse(&format!("{}{path}", self.base))
+            .map_err(|_| "invalid request URL")?;
+        url.query_pairs_mut().append_pair(key, value);
+        url.as_str()
+            .strip_prefix(&self.base)
+            .map(str::to_owned)
+            .ok_or_else(|| "unexpected request URL".into())
+    }
+    pub fn scim(mut self) -> Self {
+        self.accept = HeaderValue::from_static("application/scim+json");
+        self
     }
     pub async fn request(
         &self,
@@ -55,7 +70,7 @@ impl Http {
             .client
             .request(method, format!("{}{path}", self.base))
             .header(AUTHORIZATION, self.auth.clone())
-            .header(ACCEPT, "application/json");
+            .header(ACCEPT, self.accept.clone());
         if let Some(body) = data {
             r = r.json(body)
         }

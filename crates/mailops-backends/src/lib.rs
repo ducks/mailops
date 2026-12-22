@@ -3,27 +3,34 @@ use mailops_core::Account;
 use mailops_provider::*;
 
 mod addyio;
+mod auth;
 mod cloudflare;
+mod directory;
+mod fastmail;
+mod gmail;
 pub mod http;
+mod microsoft365;
+mod proton;
 mod stalwart;
+mod workspace;
 use mailops_simplelogin as simplelogin;
 
 macro_rules! backends {
-    ($($module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
+    ($($name:literal, $module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
         pub enum Backend { $($ty($module::$ty)),+ }
 
         pub fn providers() -> Map<Capabilities> {
-            Map::from([$((stringify!($module).into(), $module::CAPS)),+])
+            Map::from([$(($name.into(), $module::CAPS)),+])
         }
         pub fn defaults(kind: &str) -> Result<(&'static str,&'static str)> {
             match kind {
-                $(stringify!($module) => Ok(($key, $warning)),)+
+                $($name => Ok(($key, $warning)),)+
                 _ => Err("unsupported provider type".into()),
             }
         }
         pub fn resolve(a: &Account) -> Result<Capabilities> {
             match a.kind.as_str() {
-                $(stringify!($module) => {
+                $($name => {
                     $module::endpoint(a.base_url.as_deref())?;
                     Ok($module::CAPS)
                 },)+
@@ -32,9 +39,9 @@ macro_rules! backends {
         }
         pub fn client(a: &Account) -> Result<Backend> {
             resolve(a)?;
-            let key = std::env::var(&a.api_key_env).map_err(|_| format!("set {}", a.api_key_env))?;
+            let key = auth::token(a)?;
             match a.kind.as_str() {
-                $(stringify!($module) => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
+                $($name => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
                 _ => Err("unsupported provider type".into()),
             }
         }
@@ -72,8 +79,39 @@ macro_rules! backends {
     }
 }
 backends! {
-    addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
-    simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
-    cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
-    stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
+    "proton", proton => Proton, "PROTON_SCIM_TOKEN", "Organization SCIM users only. Active means provisioned. No native mailbox, personal address or forwarding inventory. Use SimpleLogin for linked hide-my-email aliases.";
+    "microsoft365", microsoft365 => Microsoft365, "MICROSOFT365_ACCESS_TOKEN", "Read-only Microsoft Graph SMTP assignments. Excludes users without SMTP addresses, groups, forwarding rules and non-SMTP proxies. Assigned addresses do not prove delivery.";
+    "gmail", gmail => Gmail, "GMAIL_ACCESS_TOKEN", "Read-only sending identities, forwarding destinations, automatic forwarding and filter targets. Filter conditions and incoming aliases are excluded.";
+    "google-workspace", workspace => Workspace, "GOOGLE_WORKSPACE_ACCESS_TOKEN", "Read-only user aliases and directory status. Enabled means assigned. Group aliases and actual delivery are outside this inventory.";
+    "fastmail", fastmail => Fastmail, "FASTMAIL_API_TOKEN", "Read-only Masked Email identities. Disabled addresses deliver to trash. Pending addresses can expire.";
+    "addyio", addyio => Addy, "ADDYIO_API_KEY", "Inherited routes are skipped. Domain settings are read-only. Only explicit recipient attachments are tracked.";
+    "simplelogin", simplelogin => SimpleLogin, "SIMPLELOGIN_API_KEY", "";
+    "cloudflare", cloudflare => Cloudflare, "CLOUDFLARE_API_TOKEN", "Read-only zone inventory. Only literal single-destination forwards are supported. Catch-all represents forwarding. Review priorities, routing status and DNS separately.";
+    "stalwart", stalwart => Stalwart, "STALWART_API_TOKEN", "Read-only JMAP inventory of user accounts and explicit aliases. Groups, lists, domain synonyms, delivery status and non-user catch-all destinations are outside this model.";
+}
+
+const INSPECTION: Capabilities = Capabilities {
+    read_only_identities: None,
+    alias_activity: Support::Unsupported,
+    alias_create: Support::Unsupported,
+    disabled_create: Support::Unsupported,
+    routing: Support::Unsupported,
+    combined_alias_update: false,
+    description: Support::Unsupported,
+    enabled: Support::Unsupported,
+    domains: Support::Unsupported,
+    mailboxes: Support::Unsupported,
+    catch_all: Support::Unsupported,
+    domain_routing: Support::Unsupported,
+    deletion: Support::Unsupported,
+};
+
+fn checked(mut s: Snapshot) -> Result<Snapshot> {
+    s.identities.sort_by(|a, b| a.key().cmp(&b.key()));
+    if s.identities.iter().any(|i| !mailops_core::email(i.key().1))
+        || s.identities.windows(2).any(|a| a[0].key() == a[1].key())
+    {
+        return Err("invalid or duplicate provider identity".into());
+    }
+    Ok(s)
 }

@@ -10,6 +10,7 @@ struct Fake(RefCell<Snapshot>);
 fn caps(_: &Account) -> Result<Capabilities> {
     use Support::*;
     Ok(Capabilities {
+        read_only_identities: None,
         alias_activity: Support::Unsupported,
         alias_create: Native,
         disabled_create: Unsupported,

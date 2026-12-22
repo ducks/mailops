@@ -21,6 +21,11 @@ fn run(dir: &TempDir, args: &[&str]) -> Output {
         .env("ADDYIO_API_KEY", "mock-bearer")
         .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
         .env("STALWART_API_TOKEN", "mock-bearer")
+        .env("FASTMAIL_API_TOKEN", "mock-bearer")
+        .env("GOOGLE_WORKSPACE_ACCESS_TOKEN", "mock-bearer")
+        .env("GMAIL_ACCESS_TOKEN", "mock-bearer")
+        .env("MICROSOFT365_ACCESS_TOKEN", "mock-bearer")
+        .env("PROTON_SCIM_TOKEN", "mock-bearer")
         .args(args)
         .output()
         .unwrap();
@@ -101,6 +106,10 @@ fn authenticated_server(
     let handle = thread::spawn(move || {
         let mut requests = vec![];
         for (path, status, data) in replies {
+            let data = data.replace(
+                "FIXTURE_ORIGIN",
+                &format!("http://{}", listener.local_addr().unwrap()),
+            );
             let (mut stream, _) = listener.accept().unwrap();
             let mut buf = vec![0; 16384];
             let n = stream.read(&mut buf).unwrap();
@@ -415,6 +424,11 @@ fn killed_after_dispatch_leaves_private_journal_and_blocks_replay() {
         .env("ADDYIO_API_KEY", "mock-bearer")
         .env("CLOUDFLARE_API_TOKEN", "mock-bearer")
         .env("STALWART_API_TOKEN", "mock-bearer")
+        .env("FASTMAIL_API_TOKEN", "mock-bearer")
+        .env("GOOGLE_WORKSPACE_ACCESS_TOKEN", "mock-bearer")
+        .env("GMAIL_ACCESS_TOKEN", "mock-bearer")
+        .env("MICROSOFT365_ACCESS_TOKEN", "mock-bearer")
+        .env("PROTON_SCIM_TOKEN", "mock-bearer")
         .args(args)
         .spawn()
         .unwrap();
@@ -1233,3 +1247,93 @@ async fn bearer_errors_redact_response_and_reject_insecure_origins() {
 
 #[path = "providers/addyio.rs"]
 mod addyio;
+
+#[test]
+fn audit_uses_export_and_keeps_state_untouched() {
+    let mut script = bulk("other@mail.example.org,,false,personal@example.com\r\n");
+    script.extend(script.clone());
+    let (url, h) = server(script);
+    let dir = fixture(&url);
+    let o = run(&dir, &["audit", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let r = &v["accounts"]["simplelogin"];
+    assert_eq!(r["counts"]["disabled_aliases"], 1);
+    assert_eq!(r["counts"]["missing_descriptions"], 1);
+    assert_eq!(r["findings"]["missing_declared_aliases"][0], KEY);
+    assert_eq!(r["activity"], "not_requested");
+    let summary = run(&dir, &["audit"]);
+    assert!(summary.status.success());
+    assert!(!String::from_utf8_lossy(&summary.stdout).contains('@'));
+    assert!(!dir.path().join(".mailops").exists());
+    h.join().unwrap();
+}
+
+#[test]
+fn credentials_are_pinned_to_the_operator_configured_endpoint() {
+    let (url, h) = server(snapshot(ALIAS));
+    let dir = fixture(&url);
+    let echo = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("echo"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .expect("echo on test PATH");
+    let invoke = |endpoint: &str, args: &[&str]| {
+        let helper = serde_json::json!({"SIMPLELOGIN_API_KEY":{"provider":"simplelogin","base_url":endpoint,"argv":[echo,SECRET]}});
+        let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+            .current_dir(dir.path())
+            .env_remove("SIMPLELOGIN_API_KEY")
+            .env("MAILOPS_AUTH_HELPERS", helper.to_string())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            !String::from_utf8_lossy(&o.stdout).contains(SECRET)
+                && !String::from_utf8_lossy(&o.stderr).contains(SECRET)
+        );
+        o.status.code()
+    };
+    assert_eq!(invoke("wrong", &["validate"]), Some(0));
+    assert_eq!(invoke("wrong", &["aliases", "list"]), Some(3));
+    assert_eq!(invoke(&url, &["aliases", "list"]), Some(0));
+    h.join().unwrap();
+}
+
+#[path = "providers/inspection.rs"]
+mod inspection;
+
+#[test]
+fn audit_missing_activity_is_not_evidence_of_inactivity() {
+    let mut replies = bulk_one(ALIAS, false);
+    let rows = r#"{"id":3,"email":"hello@mail.example.org","enabled":true,"creation_timestamp":1600000000,"latest_activity":null}"#;
+    replies.extend(snapshot(rows).into_iter().skip(2));
+    let (url, h) = server(replies);
+    let dir = fixture(&url);
+    let o = run(&dir, &["audit", "--activity-days", "7", "--json"]);
+    assert!(o.status.success(), "{o:?}");
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let f = &v["accounts"]["simplelogin"]["findings"];
+    assert_eq!(f["no_retained_activity"][0], KEY);
+    assert!(f.get("last_retained_activity_before_cutoff").is_none());
+    h.join().unwrap();
+}
+#[test]
+fn identity_assertions_are_provider_specific_and_unique() {
+    let dir = TempDir::new().unwrap();
+    let record =
+        "[[identities.work]]\nkind='directory_user'\naddress='person@example.org'\nactive=true\n";
+    for (kind, rows, valid) in [
+        ("gmail", 1, false),
+        ("google-workspace", 1, true),
+        ("google-workspace", 2, false),
+    ] {
+        std::fs::write(
+            dir.path().join("mailops.toml"),
+            format!(
+                "version=1\n[providers.work]\ntype='{kind}'\napi_key_env='UNSET'\n{}",
+                record.repeat(rows)
+            ),
+        )
+        .unwrap();
+        assert_eq!(run(&dir, &["validate"]).status.success(), valid);
+    }
+}

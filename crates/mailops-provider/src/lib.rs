@@ -1,4 +1,6 @@
 //! Normalized data at the provider boundary. IDs are opaque within an account.
+mod identity;
+pub use identity::*;
 use serde::{Deserialize, Serialize};
 pub type Map<T> = std::collections::BTreeMap<String, T>;
 pub type Result<T> = std::result::Result<T, String>;
@@ -13,6 +15,7 @@ pub enum Support {
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Capabilities {
+    pub read_only_identities: Option<IdentityScope>,
     pub alias_activity: Support,
     pub alias_create: Support,
     pub disabled_create: Support,
@@ -28,6 +31,8 @@ pub struct Capabilities {
 }
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<Identity>,
     pub aliases: Map<Alias>,
     pub domains: Map<Domain>,
     pub mailboxes: Map<Mailbox>,

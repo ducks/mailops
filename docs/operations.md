@@ -12,6 +12,10 @@ Start with examples/inspect.toml. One UTF-8 TOML file defines the desired state.
 
 Use one file per environment. Multi-file merging is deferred. Import creates box_ID references, preserves supported alias properties and reports omitted settings. Unselected addresses may still be visible in provider responses and private plan snapshots. Only single domain defaults are modeled. PGP, pinning, display names, activity, reverse aliases, random prefixes and provider-specific policies are outside reconciliation. Import does not transfer those settings.
 
+## Directory and settings assertions
+
+See docs/identities.md for Fastmail, Workspace, Gmail, Microsoft 365 and Proton SCIM. Use `mailops identities list` to inspect settings separately from routing aliases. Run `mailops audit` for counts, `mailops audit --details` to include addresses or `mailops audit --json` for structured reports. Audit covers the provider-visible inventory and some missing declarations. Drift checks all declared settings. OAuth and external credential setup is in docs/auth.md.
+
 ## Multiple providers
 
 Import creates a single account in a new file. For multiple accounts, import to separate paths using --config and combine the tables locally. Keep a single version header and unique provider and mailbox labels. Adjust all references after renaming labels. Each domain belongs to a single account. Duplicate mailbox addresses across accounts are rejected. Validate the combined file before reviewing a plan.

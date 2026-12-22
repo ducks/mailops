@@ -1,3 +1,7 @@
+# 20261222.0.1 — unreleased
+
+Add read-only account audits with opt-in activity checks. Support operator-managed OAuth and credential helpers. Import and compare read-only Fastmail, Google Workspace, Gmail, Microsoft 365 and Proton SCIM identities.
+
 # 20261222.0.0 — unreleased
 
 Register providers centrally and detect drift in read-only settings without proposing writes. Add addy.io alias reconciliation and read-only Cloudflare Email Routing and Stalwart JMAP inventory.

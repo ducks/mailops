@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub identities: Map<Vec<mailops_provider::Identity>>,
     pub version: u32,
     pub providers: Map<Account>,
     #[serde(default)]
@@ -62,6 +64,11 @@ fn local(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".!#$%&'*+-/=?^_`{|}~".contains(&b))
 }
+pub fn email(s: &str) -> bool {
+    s.len() <= 254
+        && s.split_once('@')
+            .is_some_and(|(l, d)| local(l) && domain(d))
+}
 fn label(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
@@ -95,11 +102,45 @@ impl Config {
             }
             caps.insert(name.clone(), resolve(a)?);
         }
+        for (name, items) in &self.identities {
+            let scope = caps
+                .get(name)
+                .and_then(|c| c.read_only_identities)
+                .ok_or("unsupported identity provider")?;
+            let mut keys = BTreeSet::new();
+            for item in items {
+                let (_, address) = item.key();
+                if scope != item.scope()
+                    || !email(address)
+                    || address.to_ascii_lowercase() != address
+                    || !keys.insert(item.key())
+                {
+                    return Err("invalid, duplicate or unsupported identity".into());
+                }
+                if let mailops_provider::Identity::AutoForward {
+                    destination,
+                    disposition,
+                    filter_destinations,
+                    ..
+                } = item
+                    && (destination.as_deref().is_some_and(|a| !email(a))
+                        || filter_destinations.iter().any(|a| !email(a))
+                        || destination.is_some() != disposition.is_some()
+                        || disposition.as_deref().is_some_and(|v| {
+                            !matches!(v, "leaveInInbox" | "archive" | "trash" | "markRead")
+                        }))
+                {
+                    return Err("invalid automatic forwarding assertion".into());
+                }
+            }
+        }
         let mut seen = BTreeSet::new();
         for (name, m) in &self.mailboxes {
             let address = m.address.to_ascii_lowercase();
             if !label(name)
-                || !caps.contains_key(&m.provider)
+                || !caps
+                    .get(&m.provider)
+                    .is_some_and(|c| c.mailboxes != Support::Unsupported)
                 || address.len() > 254
                 || !address
                     .split_once('@')
@@ -116,6 +157,11 @@ impl Config {
                 return Err(format!("invalid domain {d:?}"));
             }
             let c = caps.get(&z.provider).ok_or("unknown domain provider")?;
+            if c.domains == Support::Unsupported
+                && (c.routing == Support::Unsupported || z.aliases.is_empty())
+            {
+                return Err("unsupported domain inventory".into());
+            }
             let check = |n: &String| {
                 self.mailboxes
                     .get(n)

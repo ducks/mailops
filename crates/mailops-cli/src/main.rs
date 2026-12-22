@@ -1,5 +1,6 @@
 mod activity;
 mod apply;
+mod audit;
 mod dns;
 mod storage;
 use clap::{Parser, Subcommand};
@@ -22,6 +23,15 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Audit all visible resources without changing providers or local state.
+    Audit {
+        /// Include addresses in human output. JSON always includes details.
+        #[arg(long)]
+        details: bool,
+        /// Also read retained activity where supported (extra requests).
+        #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+        activity_days: Option<u32>,
+    },
     Init,
     Validate,
     Providers,
@@ -75,6 +85,10 @@ enum Command {
         resource: String,
         #[arg(long)]
         acknowledge: bool,
+    },
+    Identities {
+        #[command(subcommand)]
+        command: List,
     },
     Aliases {
         #[command(subcommand)]
@@ -178,6 +192,7 @@ async fn run(cli: &Cli) -> Outcome {
             base_url: base_url.clone(),
         };
         let empty = Config {
+            identities: Map::new(),
             version: 1,
             providers: Map::from([(provider.clone(), a.clone())]),
             mailboxes: Map::new(),
@@ -198,7 +213,7 @@ async fn run(cli: &Cli) -> Outcome {
         c.validate(resolve).map_err(invalid)?;
         save(&cli.config, c.render().map_err(invalid)?.as_bytes(), false).map_err(local)?;
         return Ok(
-            json!({"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
+            json!({"imported_identities":c.identities.values().map(Vec::len).sum::<usize>(),"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
         );
     }
     match &cli.command {
@@ -213,6 +228,9 @@ async fn run(cli: &Cli) -> Outcome {
     let config =
         Config::parse(&fs::read_to_string(&cli.config).map_err(local)?).map_err(invalid)?;
     config.validate(resolve).map_err(invalid)?;
+    if let Command::Audit { activity_days, .. } = cli.command {
+        return audit::run(&config, activity_days).await;
+    }
     if let Command::Aliases {
         command: AliasCommand::List {
             least_recent: true,
@@ -344,6 +362,7 @@ async fn run(cli: &Cli) -> Outcome {
         out.insert(
             account,
             match cli.command {
+                Command::Identities { .. } => json!(s.identities),
                 Command::Aliases { .. } => json!(s.aliases),
                 Command::Domains { .. } => json!(s.domains),
                 Command::Mailboxes { .. } => json!(s.mailboxes),
@@ -454,6 +473,8 @@ async fn main() -> ExitCode {
         Ok(v) => {
             if cli.json {
                 println!("{v}")
+            } else if let Command::Audit { details, .. } = cli.command {
+                audit::print(&v, details)
             } else {
                 if matches!(
                     cli.command,
