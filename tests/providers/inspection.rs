@@ -3,11 +3,19 @@ use serde_json::{Value, json};
 fn get(path: &'static str, data: Value) -> Reply {
     (path, 200, data.to_string())
 }
+fn base(provider: &str, url: String) -> String {
+    if provider == "proton" {
+        format!("{url}/tenant/v2")
+    } else {
+        url
+    }
+}
 fn roundtrip(provider: &str, script: Vec<Reply>, changed: Vec<Reply>, needle: &str) {
     let mut replies = script.clone();
     replies.extend(script);
     replies.extend(changed);
     let (url, h) = bearer(replies);
+    let url = base(provider, url);
     let dir = TempDir::new().unwrap();
     let o = run(
         &dir,
@@ -29,6 +37,7 @@ fn roundtrip(provider: &str, script: Vec<Reply>, changed: Vec<Reply>, needle: &s
 }
 fn reject(provider: &str, replies: Vec<Reply>) {
     let (url, h) = bearer(replies);
+    let url = base(provider, url);
     let dir = TempDir::new().unwrap();
     let o = run(
         &dir,
@@ -147,4 +156,23 @@ fn graph_pins_continuation_and_tracks_proxy_assignments() {
             "https://untrusted.example.org/v1.0/users?$skiptoken=x",
         )],
     );
+}
+#[test]
+fn proton_scim_reports_users_not_mailboxes() {
+    let pages = |active: bool| {
+        vec![
+            get(
+                "GET /tenant/v2/Users?startIndex=1",
+                json!({"totalResults":2,"startIndex":1,"itemsPerPage":1,"Resources":[{"id":"a==","userName":"person@example.org","active":active}]}),
+            ),
+            get(
+                "GET /tenant/v2/Users?startIndex=2",
+                json!({"totalResults":2,"startIndex":2,"itemsPerPage":1,"Resources":[{"id":"b==","userName":"second@example.org","active":true}]}),
+            ),
+        ]
+    };
+    roundtrip("proton", pages(true), pages(false), "directory_user");
+    let mut missing = pages(false);
+    missing[1].2 = missing[0].2.clone();
+    reject("proton", missing);
 }
