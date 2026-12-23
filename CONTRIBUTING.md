@@ -2,6 +2,17 @@
 
 Start with a small, reproducible use case. Explain what you expected, what happened and which provider capability is involved. Use example.org addresses, synthetic API responses and placeholder tokens. For suspected vulnerabilities, follow SECURITY.md.
 
+## Choose an issue form
+
+Open https://github.com/ducks/mailops/issues/new/choose and pick the closest match.
+
+- **Bug report** for unexpected behavior you can reproduce with a synthetic example.
+- **Provider request** for a new integration or missing capability. Describe the first operation you need and link public API documentation if available.
+- **Provider compatibility report** for results from an existing adapter. Successful read-only checks count. Distinguish hosted, self-hosted and simulated results. There is no need to change live routing to submit a report.
+- **Feature request** for general CLI, workflow and documentation improvements.
+
+All four forms are public. Summarize results in your own words. Keep screenshots, raw output, credentials and real account details private.
+
 ## Local development
 
 1. Install stable Rust, Make and a Linux linker, or enter `nix develop`. Run `make setup` once to fetch locked dependencies.

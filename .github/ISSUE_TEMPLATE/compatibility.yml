@@ -1,0 +1,75 @@
+name: Provider compatibility report
+description: Share what worked or where support was limited on an existing provider
+title: "[Compatibility] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. A successful read-only check is useful. Describe only what you already tried.
+        Never post real addresses, domains, URLs, account IDs, credentials, logs, screenshots, configuration, plans or state.
+        Report security concerns privately at https://github.com/ducks/mailops/security/advisories/new
+  - type: dropdown
+    id: provider
+    attributes:
+      label: MailOps provider type
+      options:
+        - simplelogin
+        - addyio
+        - cloudflare
+        - stalwart
+        - fastmail
+        - google-workspace
+        - gmail
+        - microsoft365
+        - proton
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MailOps version and platform
+      description: Include the version from mailops --version, operating system and CPU architecture.
+      placeholder: mailops 20261222.0.6 on Linux x86-64
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did you test?
+      options:
+        - Hosted provider
+        - Self-hosted provider
+        - Offline fixture or mock server
+    validations:
+      required: true
+  - type: input
+    id: deployment
+    attributes:
+      label: Provider version or plan
+      description: Optional. Include the public product name if you selected Other.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Result
+      options:
+        - Worked as expected
+        - Partially worked
+        - Failed
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: Operations and observed results
+      description: Name the commands without their arguments. Summarize what you verified for each, including any differences from the provider dashboard. Include exit codes if useful.
+      placeholder: Import preserved disabled aliases and mailbox assignments. Plan reported zero changes. I did not run apply.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy review
+      options:
+        - label: I removed private data from the title and description.
+          required: true
