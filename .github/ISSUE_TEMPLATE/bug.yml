@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This report is public. For a security concern, follow SECURITY.md.
+        This report is public. Report security concerns privately at https://github.com/ducks/mailops/security/advisories/new
         Never paste raw doctor output, logs, URLs with secrets, configuration, plans, backups or journal files.
   - type: input
     id: version

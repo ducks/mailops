@@ -116,7 +116,7 @@ Run `mailops audit` for counts across all visible resources, including aliases o
 
 SimpleLogin uses bulk discovery. Add `--activity-days 7` for a separate paginated lookup. Missing history means last use is unknown. Events normally expire after 14 days. An empty explicit route may inherit defaults. Unknown verification includes providers that cannot report verification.
 
-For vulnerability reports, follow SECURITY.md. Keep live account details out of public issues.
+Private vulnerability reports go to https://github.com/ducks/mailops/security/advisories/new (see SECURITY.md). Keep live account details out of public issues.
 
 ## Shell completion
 
