@@ -1,4 +1,5 @@
 mod activity;
+mod alias;
 mod apply;
 mod audit;
 mod completions;
@@ -133,6 +134,8 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum AliasCommand {
+    #[command(flatten)]
+    Edit(alias::Edit),
     List {
         /// Compare retained activity only. Older use may be unknown.
         #[arg(long)]
@@ -286,6 +289,12 @@ async fn run(cli: &Cli) -> Outcome {
         return audit::run(&config, activity_days).await;
     }
     if let Command::Aliases {
+        command: AliasCommand::Edit(edit),
+    } = &cli.command
+    {
+        return edit.run(files, config);
+    }
+    if let Command::Aliases {
         command: AliasCommand::List {
             least_recent: true,
             limit,
@@ -402,6 +411,10 @@ async fn run(cli: &Cli) -> Outcome {
     Ok(json!(out))
 }
 fn human(value: &Value, indent: usize) {
+    if indent == 0 && value["alias_edit"].is_string() {
+        alias::print(value);
+        return;
+    }
     if indent == 0 && value["ownership"].is_string() {
         ownership::print(value);
         return;

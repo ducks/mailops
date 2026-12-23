@@ -159,3 +159,67 @@ impl Files {
         Ok(summary)
     }
 }
+
+impl Files {
+    /// Route an edit to the owning file, then verify the complete parsed result.
+    pub fn edit_domain(
+        mut self,
+        domain: &str,
+        desired: &Config,
+        dry_run: bool,
+        patch: impl FnOnce(&str) -> Result<String>,
+    ) -> std::result::Result<(), (u8, String)> {
+        let index = self
+            .parts
+            .iter()
+            .position(|p| p.domains.contains_key(domain));
+        let path = match index {
+            Some(i) => part_path(&self.root, &self.document.paths[i]).map_err(invalid)?,
+            None => self.root.clone(),
+        };
+        let file = fs::File::open(&path).map_err(local)?;
+        file.try_lock()
+            .map_err(|_| local("configuration locked by another edit"))?;
+        let source = fs::read_to_string(&path).map_err(local)?;
+        let current = Self::load(&self.root)?;
+        if current.original != self.original
+            || current.resolved().map_err(invalid)? != self.resolved().map_err(invalid)?
+        {
+            return Err(local("configuration changed during edit; retry"));
+        }
+        let canonical = match index {
+            Some(i) => self.parts[i].render(),
+            None => self.document.render(),
+        }
+        .map_err(invalid)?;
+        let output = if source == canonical {
+            // Preserve fmt --check for normalized imports without sorting handwritten TOML.
+            let zone = desired.domains[domain].clone();
+            if let Some(i) = index {
+                self.parts[i].domains.insert(domain.into(), zone);
+                self.parts[i].render()
+            } else {
+                self.document.root.domains.insert(domain.into(), zone);
+                self.document.render()
+            }
+        } else {
+            patch(&source)
+        }
+        .map_err(invalid)?;
+        if let Some(i) = index {
+            self.parts[i] = DomainFile::parse(&output).map_err(invalid)?;
+        } else {
+            self.document = Document::parse(&output).map_err(invalid)?;
+        }
+        if self.resolved().map_err(invalid)? != *desired {
+            return Err(local("edit would change unrelated settings"));
+        }
+        if !dry_run {
+            if fs::read_to_string(&path).map_err(local)? != source {
+                return Err(local("configuration changed during edit; retry"));
+            }
+            save(&path, output.as_bytes(), true).map_err(local)?;
+        }
+        Ok(())
+    }
+}
