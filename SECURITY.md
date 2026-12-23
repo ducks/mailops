@@ -4,7 +4,9 @@ MailOps handles sensitive email identities and routing. Report unintended change
 
 ## How to reach the maintainers
 
-Check https://github.com/ducks/mailops/security/advisories for a **Report a vulnerability** button. If available, use it to send a private report. If the option is unavailable, open a public issue titled **Request for a private security contact**. Include only a safe way to reach you or ask the maintainer to provide a private channel. Wait for a private channel before sharing any details.
+Sign in to GitHub and submit a private vulnerability report at https://github.com/ducks/mailops/security/advisories/new
+
+Keep vulnerability details out of public issues, discussions and pull requests. If you cannot access the form, open a public issue titled **Request for a private security contact** and ask for a private channel. Wait for a private reply before sharing details.
 
 In private, include the MailOps version or commit, platform, affected provider, observed impact and minimal reproduction using synthetic addresses. Never send credentials, live account inventories, raw HTTP headers, message contents, plans, state or backups. Redact account names, custom URLs and local paths. Coordinate disclosure with the maintainers.
 

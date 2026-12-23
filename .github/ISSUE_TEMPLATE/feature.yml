@@ -5,7 +5,7 @@ body:
     attributes:
       value: |
         This report is public. Use fictitious addresses and public documentation only.
-        For security concerns, follow SECURITY.md.
+        Report security concerns privately at https://github.com/ducks/mailops/security/advisories/new
   - type: textarea
     id: goal
     attributes:
