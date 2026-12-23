@@ -136,9 +136,13 @@ The plan includes desired configuration, managed bindings, journal revision, nor
 
 ## Privacy and GitOps
 
+From MailOps source or an extracted archive, run `sh examples/private-gitops/init.sh "$HOME/mailops-private-repo"`. Choose a new directory. The starter initializes main without a remote, credentials or commits. Its GitHub-hosted workflow installs an exact crates.io version before checkout and validates configuration on pull requests and pushes to main. Installation needs network access. Validation runs offline. Keep CI logs private because validation errors can identify resources. Review CLI upgrades explicitly in .github/workflows/validate.yml.
+
+The starter allows the root configuration and direct TOML files under mailops.d/ through its ignore rules. Review staged files, including any new domains. Git ignores do not protect files already tracked. Never store backups or unrelated exports under mailops.d/.
+
 Keep the MailOps source checkout separate from the private configuration repository. Ignore .mailops/, *.plan, *.plan.json, .env* and other local exports. Use a private path and a .plan suffix for saved plans. Review addresses and descriptions before deliberately tracking mailops.toml. The source checkout ignores that filename by default. Git history is not a secrets manager. Removing a file leaves history, clones, logs and backups. Revoke leaked keys.
 
-Treat config as trusted input. A changed base_url or api_key_env could send an environment value to a different service. Never run credentialed commands on untrusted pull requests. Use protected branches and a review gate. Run offline validation on proposed changes. Use examples/validate.yml with an installed, trusted binary on a dedicated isolated runner, or adapt the source CI to your checkout. Generate plans privately against approved configuration with environment-specific credentials. Restrict access to plans and approval logs. Reuse a protected state volume and serialize jobs. Never post raw inventory to a public PR. No telemetry, message reads, contact requests, DNS writes or email sends. The upstream alias response can include activity which is discarded during decoding.
+Treat config as trusted input. A changed base_url or api_key_env could send an environment value to a different service. Never run credentialed commands on untrusted pull requests. Use protected branches and a review gate. Run offline validation on proposed changes. For a self-hosted alternative, use examples/validate.yml with an installed, trusted binary on a dedicated isolated runner. Generate plans privately against approved configuration with environment-specific credentials. Restrict access to plans and approval logs. Reuse a protected state volume and serialize jobs. Never post raw inventory to a public PR. No telemetry, message reads, contact requests, DNS writes or email sends. The upstream alias response can include activity which is discarded during decoding.
 
 ## Recovery
 
