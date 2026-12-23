@@ -66,7 +66,7 @@ The command ignores contact details and never writes activity into the configura
 
 ## Ownership and review
 
-Import leaves resources unmanaged. Start or stop managing one declared alias or custom domain at a time.
+Import leaves resources unmanaged. A single positional address or domain changes ownership immediately. Bulk selectors preview first by default.
 
 ```sh
 mailops manage hello@mail.example.org
@@ -78,6 +78,24 @@ mailops unmanage hello@mail.example.org
 - Manage checks the configured provider and binds the existing ID locally. It refuses to replace a different ID or account. The previous command name `adopt` still works as a hidden alias. Existing state files need no migration.
 - Unmanage removes only the named binding. It works without credentials and preserves journal history, TOML and all remote resources. Domain and alias ownership are independent. You can release an existing binding after removing the declaration if the remaining configuration is valid.
 - Repeating either command for a declared resource already in the requested state reports `changed: false` in JSON. A real ownership change invalidates saved plans even if you later bind the same ID again. Resolve any uncertain operation on the resource before changing ownership.
+
+### Bulk ownership
+
+Preview locally, review the list of changes, then repeat the same selection with --yes. Do not edit the configuration or ownership state between these commands. The approval applies to the selection at execution time. To freeze the addresses, pass each exact address with --alias instead of using a pattern. These commands only change local bindings. They never edit TOML or change provider resources.
+
+```sh
+mailops manage --domain mail.example.org --pattern 'shop-*'
+mailops manage --domain mail.example.org --pattern 'shop-*' --yes
+mailops unmanage --alias first@mail.example.org --alias second@mail.example.org
+mailops manage --all --json
+```
+
+- --domain selects aliases under the exact domain. The positional domain form targets the domain itself.
+- --pattern matches the whole address, case-sensitively. Only * is special and matches zero or more characters. Quote it to prevent shell expansion. Combine with --domain to narrow the result.
+- --alias takes an exact address and can be repeated. --all selects all aliases. Both exclude domain bindings. A release also considers local bindings whose declarations were removed.
+- The preview and every unmanage operation work offline. JSON includes selected and unchanged counts plus a sorted changes array. A zero-match pattern makes no changes.
+- Approval of bulk manage reads one full inventory per selected account, possibly multiple pages. SimpleLogin's CSV export lacks the IDs needed for ownership. A missing alias, changed binding, uncertain journal entry or provider failure stops the entire batch before saving any ownership changes. Unlisted dynamic aliases are never adopted.
+- A successful batch with changes replaces local state once and invalidates prior saved plans. Check drift and save a new plan before apply. Read-only provider limitations still apply.
 
 An unmanaged declaration still participates in comparisons. If an existing alias differs from TOML, the mismatch blocks apply until you manage it or reconcile the declaration. If it disappears, MailOps reports a conflict by default. This applies to old imports too. To stop tracking an alias entirely, unmanage it and remove its TOML declaration.
 

@@ -91,6 +91,10 @@ mailops plan
 
 After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. No deletion command exists. Use enabled = false to stop forwarding.
 
+## Manage aliases in bulk
+
+Preview `mailops manage --domain mail.example.org` or `mailops manage --pattern 'shop-*@mail.example.org'`. Use `--all` for all declared aliases or repeat `--alias` for exact addresses. Add `--yes` to commit the current selection. The same selectors work with `unmanage`. Bulk operations keep domain ownership separate. See docs/operations.md for details.
+
 ## Stop managing a resource
 
 ```sh

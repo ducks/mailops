@@ -6,6 +6,7 @@ mod config;
 mod demo;
 mod dns;
 mod doctor;
+mod ownership;
 mod storage;
 use clap::{Parser, Subcommand};
 use mailops_core::provider::{Map, Provider, Result, Snapshot};
@@ -85,17 +86,11 @@ enum Command {
         #[arg(long)]
         alias: Vec<String>,
     },
-    /// Track an existing alias or custom domain by its provider ID.
+    /// Track a resource by ID, or preview an alias selection.
     #[command(alias = "adopt")]
-    Manage {
-        /// Full alias address or custom domain name.
-        resource: String,
-    },
-    /// Release a local binding offline. Keep the remote resource and TOML intact.
-    Unmanage {
-        /// Full alias address or custom domain name. Domains do not include aliases.
-        resource: String,
-    },
+    Manage(ownership::Selection),
+    /// Release local ownership offline. Never changes remote resources or TOML.
+    Unmanage(ownership::Selection),
     Plan {
         #[arg(long)]
         out: Option<PathBuf>,
@@ -305,6 +300,15 @@ async fn run(cli: &Cli) -> Outcome {
     if let Command::Fmt { check } = cli.command {
         return files.format(check);
     }
+    if let Command::Manage(selection) | Command::Unmanage(selection) = &cli.command {
+        return selection
+            .run(
+                &cli.config,
+                &config,
+                matches!(cli.command, Command::Manage(_)),
+            )
+            .await;
+    }
     if matches!(
         cli.command,
         Command::Apply { .. }
@@ -312,34 +316,8 @@ async fn run(cli: &Cli) -> Outcome {
             | Command::Plan { .. }
             | Command::Status
             | Command::Drift
-            | Command::Manage { .. }
-            | Command::Unmanage { .. }
     ) {
         let mut store = Store::open(&cli.config).map_err(local)?;
-        match &cli.command {
-            Command::Manage { resource } => {
-                store.check_ownership_change(resource).map_err(local)?;
-                let name = mailops_core::resource_account(&config, resource).map_err(invalid)?;
-                let id = client(&config.providers[name])
-                    .map_err(remote)?
-                    .lookup_id(resource)
-                    .await
-                    .map_err(remote)?;
-                let owner = mailops_core::owner(&config, resource, id).map_err(invalid)?;
-                let changed = store.manage(resource, owner).map_err(local)?;
-                return Ok(json!({"managed":resource,"changed":changed}));
-            }
-            Command::Unmanage { resource } => {
-                store.check_ownership_change(resource).map_err(local)?;
-                // A removed declaration may still have a binding to release.
-                if !store.state.managed.contains_key(resource) {
-                    mailops_core::resource_account(&config, resource).map_err(invalid)?;
-                }
-                let changed = store.unmanage(resource).map_err(local)?;
-                return Ok(json!({"unmanaged":resource,"changed":changed}));
-            }
-            _ => {}
-        }
         let reviewed: Option<mailops_core::Plan> =
             if let Command::Apply { plan, yes } = &cli.command {
                 if !yes {
@@ -424,6 +402,10 @@ async fn run(cli: &Cli) -> Outcome {
     Ok(json!(out))
 }
 fn human(value: &Value, indent: usize) {
+    if indent == 0 && value["ownership"].is_string() {
+        ownership::print(value);
+        return;
+    }
     if indent == 0
         && let Some(changed) = value["changed"].as_bool()
     {

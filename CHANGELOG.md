@@ -1,3 +1,7 @@
+# 20261222.0.5 — unreleased
+
+Preview and commit bulk alias management and release by domain, address pattern, explicit list or all aliases. Validate all selected bindings before a single local state write.
+
 # 20261222.0.4 — unreleased
 
 Add explicit domain includes and an offline config split command with backup and read-back verification.
