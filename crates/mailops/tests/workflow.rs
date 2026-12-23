@@ -314,6 +314,9 @@ fn uncertain_toggle_requires_explicit_recovery() {
     let state = std::fs::read_to_string(&path).unwrap();
     assert!(state.contains("uncertain") && !state.contains(SECRET));
     for command in ["manage", "unmanage"] {
+        let batch = run(&dir, &[command, "--all", "--yes"]);
+        assert_eq!(batch.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&batch.stderr).contains("recover"));
         let o = run(&dir, &[command, KEY]);
         assert_eq!(o.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&o.stderr).contains("recover"));
@@ -1585,3 +1588,6 @@ fn split_never_replaces_existing_files() {
         "keep"
     );
 }
+
+#[path = "ownership/bulk.rs"]
+mod ownership;

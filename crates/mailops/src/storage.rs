@@ -1,5 +1,5 @@
+use mailops_core::Managed;
 use mailops_core::provider::Action;
-use mailops_core::{Managed, Owner};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -44,11 +44,24 @@ pub struct Store {
 }
 impl Store {
     pub fn open(config: &Path) -> Io<Self> {
+        Self::load(config, false)?.ok_or_else(|| io::Error::other("state unavailable"))
+    }
+    /// A selection preview must leave a fresh checkout untouched.
+    pub fn preview(config: &Path) -> Io<Option<Self>> {
+        Self::load(config, true)
+    }
+    fn load(config: &Path, preview: bool) -> Io<Option<Self>> {
         let config = fs::canonicalize(config)?;
         let root = config.parent().unwrap().join(".mailops");
-        match fs::DirBuilder::new().mode(0o700).create(&root) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-            _ => {}
+        if preview {
+            if !root.try_exists()? {
+                return Ok(None);
+            }
+        } else {
+            match fs::DirBuilder::new().mode(0o700).create(&root) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
         }
         let meta = root.symlink_metadata()?;
         if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
@@ -77,11 +90,11 @@ impl Store {
         } else {
             State::default()
         };
-        Ok(Self {
+        Ok(Some(Self {
             state,
             path,
             _lock: lock,
-        })
+        }))
     }
     pub fn check_ownership_change(&self, resource: &str) -> Io<()> {
         if self
@@ -97,34 +110,20 @@ impl Store {
         Ok(())
     }
 
-    pub fn manage(&mut self, resource: &str, owner: Owner) -> Io<bool> {
-        if let Some(old) = self.state.managed.get(resource) {
-            if old == &owner {
-                return Ok(false);
-            }
-            return Err(io::Error::other(
-                "existing ownership differs; inspect state before releasing it",
-            ));
+    /// Commit all validated bindings in one state replacement and invalidate saved plans once.
+    pub fn replace_managed(&mut self, managed: Managed) -> Io<()> {
+        if managed == self.state.managed {
+            return Ok(());
         }
-        self.state.managed.insert(resource.to_owned(), owner);
-        self.save_ownership()
-    }
+        self.state.managed = managed;
 
-    pub fn unmanage(&mut self, resource: &str) -> Io<bool> {
-        if self.state.managed.remove(resource).is_none() {
-            return Ok(false);
-        }
-        self.save_ownership()
-    }
-
-    fn save_ownership(&mut self) -> Io<bool> {
         self.state.ownership_revision = self
             .state
             .ownership_revision
             .checked_add(1)
             .ok_or_else(|| io::Error::other("ownership revision overflow"))?;
         self.flush()?;
-        Ok(true)
+        Ok(())
     }
 
     pub fn flush(&self) -> Io<()> {
