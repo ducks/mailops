@@ -1,0 +1,87 @@
+name: GitHub release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact DateVer on main (YYYYMMDD.0.PATCH, without v)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: github-release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Require main and an exact DateVer
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION" =~ ^[0-9]{8}\.0\.(0|[1-9][0-9]*)$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the workspace version
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          with open("Cargo.toml", "rb") as manifest:
+              version = tomllib.load(manifest)["workspace"]["package"]["version"]
+          if os.environ["VERSION"] != version:
+              raise SystemExit(f"Expected workspace version {version}")
+          PY
+      - name: Build and test
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add clippy rustfmt
+          make setup
+          make release
+      - name: Verify the downloadable CLI
+        working-directory: dist
+        run: |
+          archive="mailops-$VERSION-x86_64-linux.tar.gz"
+          sha256sum --check "$archive.sha256"
+          dest=$(mktemp -d)
+          tar -xzf "$archive" -C "$dest"
+          cd "$dest"
+          test "$(./mailops --version)" = "mailops $VERSION"
+          ./mailops --config examples/inspect.toml validate
+          ./mailops demo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-x86_64
+          path: dist/mailops-${{ inputs.version }}-x86_64-linux.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x86_64
+      - name: Publish a new tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          archive="mailops-$VERSION-x86_64-linux.tar.gz"
+          test "$(sha256sum "$archive")" = "$(cat "$archive.sha256")"
+          tag="v$VERSION"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "Refusing to reuse existing tag $tag" >&2
+            exit 1
+          fi
+          gh release create "$tag" "$archive" "$archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "MailOps $VERSION" --generate-notes

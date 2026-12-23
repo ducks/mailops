@@ -27,3 +27,28 @@ After release, test `cargo install mailops --locked --version VERSION` in a clea
 
 - https://doc.rust-lang.org/cargo/reference/publishing.html
 - https://github.com/rust-lang/crates-io-auth-action
+
+## GitHub binary releases
+
+Run **Actions → GitHub release → Run workflow** on main. Enter the exact workspace version without a leading v. From the repository root the equivalent command is
+
+```sh
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+gh workflow run release.yml --ref main -f version="$version"
+```
+
+Dispatching authorizes a public release. Review the commit on main and the changelog first. The workflow validates the version, runs make release on Ubuntu 24.04 x86-64 and tests the extracted CLI against the bundled example and offline demo. Only the publication job can write repository contents. It rechecks the checksum, creates vVERSION at the selected commit and publishes generated release notes, the Linux archive and its SHA-256 file. It does not publish crates. Ordinary pushes and tags do not start this workflow.
+
+Do not pre-create the tag. The workflow refuses existing tags. If an upload fails, inspect the run and check GitHub for a draft, tag or published release before retrying. Verify the commit and both assets before completing an interrupted draft. Use a new DateVer for corrections to a public release.
+
+To check a download, set VERSION to the numeric release and run these commands in a new directory on x86-64 Linux.
+
+```sh
+set -e
+archive="mailops-${VERSION:?Set VERSION first}-x86_64-linux.tar.gz"
+gh release download "v$VERSION" --repo ducks/mailops --pattern "$archive" --pattern "$archive.sha256"
+sha256sum --check "$archive.sha256"
+tar -xzf "$archive" mailops
+./mailops --version
+./mailops demo
+```
