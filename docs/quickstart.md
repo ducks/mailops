@@ -89,4 +89,6 @@ If the plan is stale, review a fresh plan. If a write is uncertain, check `mailo
 
 ## Keep the configuration private
 
+For a repository with validation CI, run `sh examples/private-gitops/init.sh "$HOME/mailops-private-repo"` from the MailOps source tree or extracted release archive. Follow the new README.md to bring an existing configuration. Keep the original directory and its ownership state until you have verified the move.
+
 Close the shell when finished to clear the session variable. Before using private Git, review the addresses and notes in mailops.toml. Exclude `.mailops/`, `*.plan`, `*.plan.json`, `*.mailops-backup` and `.env*` from Git. Back up ownership state separately. See docs/operations.md for GitOps and recovery guidance.

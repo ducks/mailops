@@ -66,6 +66,16 @@ Import reads aliases in one CSV export when available. Run `mailops drift` for a
 
 Review mailops.toml, including notes, before placing it in private Git. For filtered discovery, repeat `--domain mail.example.org` or `--alias hello@mail.example.org`. Filters form a union. Use `--base-url https://aliases.example.org` for self-hosting or `--api-key-env WORK_KEY` to name a different environment variable. Import refuses existing files. Use `--config other.toml` for a separate export. Use `mailops init` to start with an empty SimpleLogin configuration. For other providers, follow the setup guide in the table above. Cloudflare, Stalwart and Proton SCIM require `--base-url` on import.
 
+## Start a private GitOps repository
+
+From the MailOps source tree or extracted release archive, run the following with a new path outside this checkout.
+
+```sh
+sh examples/private-gitops/init.sh "$HOME/mailops-private-repo"
+```
+
+The starter creates a local Git repository with a sample configuration, restrictive ignore rules and a GitHub Actions validation workflow. It leaves the remote and first commit to you. Follow README.md in the new repository to import an account or bring an existing configuration. The workflow needs no provider credentials and never applies changes.
+
 ## Organize large configurations
 
 Preview `mailops config split` and run `mailops config split --yes` to move each domain and its aliases into a separate TOML file under mailops.d/. The original root is backed up privately. The root filename and state bindings stay the same. Use the same commands as before. See docs/operations.md for include rules and recovery.

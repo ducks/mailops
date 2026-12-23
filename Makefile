@@ -11,6 +11,7 @@ lint:
 test:
 	cargo test --locked --offline --workspace
 check: lint test demo
+	sh scripts/check-private-gitops.sh
 build:
 	cargo build --release --locked --offline --workspace
 demo:
@@ -29,5 +30,7 @@ release-check: check build
 release: release-check
 	@set -eu; name=mailops-$$(target/release/mailops --version | cut -d' ' -f2)-$$(uname -m)-linux; \
 	mkdir -p dist; test ! -e "dist/$$name.tar.gz"; \
-	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/dns.json examples/validate.yml -C target/release mailops; \
+	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/dns.json examples/validate.yml \
+	    examples/private-gitops/README.md examples/private-gitops/gitignore \
+	    examples/private-gitops/init.sh examples/private-gitops/validate.yml -C target/release mailops; \
 	cd dist; sha256sum "$$name.tar.gz" > "$$name.tar.gz.sha256"; sha256sum -c "$$name.tar.gz.sha256"

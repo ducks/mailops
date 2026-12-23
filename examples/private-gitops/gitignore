@@ -1,0 +1,16 @@
+# Only track the workflow, guide and reviewed desired state.
+# State, plans, backups, credentials and other exports stay local by default.
+/*
+!/.gitignore
+!/README.md
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/validate.yml
+!/mailops.example.toml
+!/mailops.toml
+!/mailops.d/
+/mailops.d/*
+!/mailops.d/*.toml
+/mailops.d/.*
