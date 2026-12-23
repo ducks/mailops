@@ -1,59 +1,34 @@
-# 20261222.0.6 — unreleased
+# MailOps changelog
 
-Edit alias declarations offline with add, enable, disable, describe, route and remove. Preview changes with --dry-run in single-file and split configurations. Ownership stays separate.
+Release dates use UTC and reflect publication on crates.io. Each release covers `mailops`, `mailops-core` and `mailops-provider`.
 
-# 20261222.0.5 — unreleased
+## Unreleased
 
-Preview and commit bulk alias management and release by domain, address pattern, explicit list or all aliases. Validate all selected bindings before a single local state write.
+- Maintainers can publish a tested Linux x86-64 archive and SHA-256 checksum through the manual GitHub release workflow.
 
-# 20261222.0.4 — unreleased
+## 20261222.0.6 — 2026-12-23
 
-Add explicit domain includes and an offline config split command with backup and read-back verification.
+- **Split large configurations by domain.** Preview with `mailops config split`, then add `--yes` to write the files. MailOps backs up the original configuration and verifies that the combined files describe the same resources.
+- **Manage aliases in bulk.** Select aliases by domain, address pattern, explicit list or all declared aliases. Bulk `manage` and `unmanage` preview the selection before writing ownership changes. Changing ownership invalidates saved plans.
+- **Edit aliases offline.** Use `mailops aliases` with `add`, `enable`, `disable`, `describe`, `route` or `remove`. Each command supports `--dry-run` and edits the file that declares the domain. Removing a declaration leaves ownership and the remote alias intact.
 
-# 20261222.0.3 — unreleased
+## 20261222.0.3 — 2026-12-22
 
-Add account diagnostics, offline demo, private state backup and restore, and five shell completion generators. Alias creation now requires create_if_missing = true, including for older hand-written declarations. Missing managed aliases always remain conflicts.
+First crates.io release.
 
-# 20261222.0.2 — unreleased
+### Configuration and reconciliation
 
-Consolidate the workspace into mailops, mailops-core and mailops-provider. Move SimpleLogin alongside the other adapters. Add offline archive and installation checks and a manual crates.io release workflow.
+- Import selected resources, validate TOML, review saved plans, apply approved changes and detect drift. Inspect DNS records without changing them.
+- Use `manage` and `unmanage` to control ownership of individual aliases and domains. The earlier `adopt` command remains available as a hidden alias for `manage`. Ownership changes invalidate saved plans and preserve journal history.
+- **For users of earlier source builds**, set `create_if_missing = true` on each alias you intend to create. Missing managed aliases always produce a conflict.
 
-# 20261222.0.1 — unreleased
+### Providers
 
-Add read-only account audits with opt-in activity checks. Support operator-managed OAuth and credential helpers. Import and compare read-only Fastmail, Google Workspace, Gmail, Microsoft 365 and Proton SCIM identities.
+- Inspect and reconcile SimpleLogin and addy.io aliases. SimpleLogin uses CSV export for import and drift when available, verifies managed IDs separately and retries rate-limited reads once.
+- Inspect retained SimpleLogin activity. Aliases with no recorded events appear separately because older activity may have expired.
+- Inspect Cloudflare Email Routing, Stalwart, Fastmail, Google Workspace, Gmail, Microsoft 365 and Proton SCIM. These adapters report differences without proposing writes.
 
-# 20261222.0.0 — unreleased
+### Operations
 
-Register providers centrally and detect drift in read-only settings without proposing writes. Add addy.io alias reconciliation and read-only Cloudflare Email Routing and Stalwart JMAP inventory.
-
-# 20261221.0.7 — unreleased
-
-Rename adopt to manage and keep adopt as a hidden CLI alias. Add offline unmanage for individual aliases and domains. Invalidate saved plans on ownership changes and preserve existing state and journal history.
-
-# 20261221.0.6 — unreleased
-
-Use exact alias lookup for adoption and bulk review with managed ID verification on large accounts. Preserve full ID checks for existing saved plans.
-
-# 20261221.0.5 — unreleased
-
-Clarify activity retention and count aliases with and without retained events.
-
-# 20261221.0.4 — unreleased
-
-Add read-only alias inactivity inspection with separate results for aliases without recorded activity.
-
-# 20261221.0.3 — unreleased
-
-Use the SimpleLogin CSV export for import and drift, verify managed IDs independently and resume rate-limited reads once.
-
-# 20261221.0.2 — unreleased
-
-Accept both wrapped and bare SimpleLogin domain lists. Identify failing GET endpoints without printing provider data.
-
-# 20261221.0.1 — unreleased
-
-Test explicit approval, note-only updates and pagination conflicts.
-
-# 20261221.0.0 — unreleased
-
-Initial SimpleLogin inventory, selective import, explicit ownership, reviewed reconciliation, drift detection and read-only DNS checks.
+- Run an offline demo, diagnose account access, audit inventory with optional activity checks and back up or restore private state.
+- Use operator-managed OAuth credentials, local credential helpers and completions for five shells.
