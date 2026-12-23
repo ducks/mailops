@@ -155,7 +155,7 @@ The private .mailops directory beside the config holds a JSON file per filename 
 
 ## Exit codes
 
-0 means success, including a plan that reports changes or conflicts. 1 means local I/O, approval or recovery error. 2 means CLI usage, invalid configuration, stale or blocked plan. 3 means provider or DNS error. 4 means detected drift for drift, dns check or dns diff. Status and plan expose drift as a JSON boolean. Clap usage diagnostics go to stderr.
+0 means success, including a plan that reports changes or conflicts. 1 means local I/O, approval or recovery error. 2 means CLI usage, invalid configuration, stale or blocked plan. 3 means provider or DNS error. 4 means detected drift for drift, dns check or dns diff. Doctor also uses 3 for inconclusive checks and 5 for health failures or warnings under --strict. Status and plan expose drift as a JSON boolean. Clap usage diagnostics go to stderr.
 
 ## DNS
 
@@ -177,7 +177,7 @@ Review every change in the plan before running `mailops apply reviewed.plan --ye
 
 ## Account diagnostics
 
-Before import, try `mailops doctor --provider simplelogin` or supply another provider type. This mode ignores local TOML and accepts the same --base-url and --api-key-env overrides as import. It never creates a file. Run `mailops doctor --offline` to validate a configuration without reading credentials or executing helpers. Run `mailops doctor` on trusted settings to attempt read-only discovery for each account. This may read the entire account and consume API quota. It never tests writes. The report includes account labels, provider types and credential variable names. Review it before sharing. Invalid settings exit 2. A failed client or inventory probe exits 3 after checking the other accounts. Add --json for scripts.
+Use `mailops doctor --offline` to check declarations without credentials. With a configuration present, `--provider` filters by type or account. Before import, run `mailops doctor --provider simplelogin` from an empty directory. An explicit --base-url or --api-key-env selects standalone pre-import mode. Inventory discovery can consume API quota. See docs/health.md for diagnostic filters, opt-in DNS and mail services, optional root health tables, and report privacy.
 
 ## State backup and restore
 

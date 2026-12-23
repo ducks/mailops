@@ -9,3 +9,5 @@ mailops.toml
 *.mailops-backup
 
 /mailops.d/
+
+health-report.json

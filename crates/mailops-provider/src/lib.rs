@@ -4,6 +4,7 @@ use mailops_core::provider::*;
 
 mod addyio;
 mod auth;
+pub use auth::credential;
 mod cloudflare;
 mod directory;
 mod fastmail;
@@ -39,7 +40,13 @@ macro_rules! backends {
         }
         pub fn client(a: &Account) -> Result<Backend> {
             resolve(a)?;
-            let key = auth::token(a)?;
+            build(a,auth::token(a)?)
+        }
+        pub async fn diagnostic_client(a:&Account)->Result<Backend>{
+            resolve(a)?;
+            build(a,credential(a).await?)
+        }
+        fn build(a:&Account,key:String)->Result<Backend>{
             match a.kind.as_str() {
                 $($name => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
                 _ => Err("unsupported provider type".into()),
@@ -91,6 +98,7 @@ backends! {
 }
 
 const INSPECTION: Capabilities = Capabilities {
+    verification: Support::Unsupported,
     read_only_identities: None,
     alias_activity: Support::Unsupported,
     alias_create: Support::Unsupported,

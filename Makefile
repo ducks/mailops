@@ -1,6 +1,6 @@
-.PHONY: help setup fmt format lint test check build demo clean install package-check release-check release
+.PHONY: help setup fmt format lint test check build demo doctor clean install package-check release-check release
 help:
-	@echo 'setup fmt lint test check build demo clean install package-check release-check release'
+	@echo 'setup fmt lint test check build demo doctor clean install package-check release-check release'
 setup:
 	cargo fetch --locked
 fmt format:
@@ -10,10 +10,12 @@ lint:
 	cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 test:
 	cargo test --locked --offline --workspace
-check: lint test demo
+check: lint test demo doctor
 	sh scripts/check-private-gitops.sh
 build:
 	cargo build --release --locked --offline --workspace
+doctor:
+	cargo run --locked --offline --quiet -- --config examples/health.toml doctor --offline --check routing --details
 demo:
 	cargo run --locked --offline --quiet -- demo
 	cargo run --locked --offline --quiet -- --config examples/inspect.toml validate
@@ -31,7 +33,7 @@ release: release-check
 	@test "$$(uname -s)" = Linux || { echo "Archive packaging requires Linux. Use make release-check on macOS." >&2; exit 1; }
 	@set -eu; name=mailops-$$(target/release/mailops --version | cut -d' ' -f2)-$$(uname -m)-linux; \
 	mkdir -p dist; test ! -e "dist/$$name.tar.gz"; \
-	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/dns.json examples/validate.yml \
+	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/health.toml examples/dns.json examples/validate.yml \
 	    examples/private-gitops/README.md examples/private-gitops/gitignore \
 	    examples/private-gitops/init.sh examples/private-gitops/validate.yml -C target/release mailops; \
 	cd dist; sha256sum "$$name.tar.gz" > "$$name.tar.gz.sha256"; sha256sum -c "$$name.tar.gz.sha256"

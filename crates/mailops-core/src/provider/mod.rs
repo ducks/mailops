@@ -15,6 +15,7 @@ pub enum Support {
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Capabilities {
+    pub verification: Support,
     pub read_only_identities: Option<IdentityScope>,
     pub alias_activity: Support,
     pub alias_create: Support,

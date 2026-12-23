@@ -21,7 +21,15 @@ mailops-provider.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "process", "time"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+base64 = "0.22"
+mailrs-spf = { version = "3", default-features = false }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+x509-parser = "0.18"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }

@@ -1,5 +1,6 @@
 //! MailOps configuration, provider contracts, planning and reconciliation.
 pub mod document;
+pub mod health;
 pub mod provider;
 use crate::provider::{Capabilities, Map, Result, Support};
 use serde::{Deserialize, Serialize};
