@@ -12,7 +12,7 @@ Register adapters in crates/mailops-provider/src/lib.rs with an endpoint validat
 
 ## Release
 
-The three packages use the same DateVer YYYYMMDD.0.PATCH release. See docs/publishing.md for dependency pins, archive checks and crates.io publishing. make release-check runs checks, builds and probes the binary. make release produces a local Linux archive and SHA-256 checksum under dist and refuses an existing archive. Verify the checksum and extracted binary before distribution. Push and pull request CI only verify and upload build artifacts. Keep the previous binary and a private state backup for rollback. Review remote operations separately before reverting desired configuration.
+The three packages use the same DateVer YYYYMMDD.0.PATCH release. See docs/publishing.md for dependency pins, archive checks and crates.io publishing. make release-check runs checks, builds and probes the binary. make release produces a local Linux archive and SHA-256 checksum under dist and refuses an existing archive. Verify the checksum and extracted binary before distribution. Push and pull request CI only verify and upload build artifacts. The manual GitHub release workflow publishes the tested Linux archive and checksum from main. See docs/publishing.md for dispatch and verification. Keep the previous binary and a private state backup for rollback. Review remote operations separately before reverting desired configuration.
 
 ## Future work
 
