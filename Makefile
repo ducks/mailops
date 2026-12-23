@@ -28,6 +28,7 @@ release-check: check build
 	target/release/mailops --version
 	target/release/mailops --config examples/inspect.toml validate
 release: release-check
+	@test "$$(uname -s)" = Linux || { echo "Archive packaging requires Linux. Use make release-check on macOS." >&2; exit 1; }
 	@set -eu; name=mailops-$$(target/release/mailops --version | cut -d' ' -f2)-$$(uname -m)-linux; \
 	mkdir -p dist; test ! -e "dist/$$name.tar.gz"; \
 	tar -czf "dist/$$name.tar.gz" README.md LICENSE CHANGELOG.md docs/*.md examples/inspect.toml examples/dns.json examples/validate.yml \

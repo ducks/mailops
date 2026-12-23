@@ -4,7 +4,7 @@
 
 MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
 
-This is an initial Linux CLI. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
+MailOps is a Linux CLI with experimental macOS builds. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
 ![Offline MailOps demo importing one synthetic alias, reviewing its route, verifying a simulated apply and detecting drift](docs/demo.gif)
 
@@ -34,7 +34,7 @@ See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offl
 
 The CLI package and binary are both named `mailops`. Install it from crates.io with `cargo install mailops --locked`. The other packages are `mailops-core` for configuration, planning and provider contracts and `mailops-provider` for all adapters. The three share a DateVer release. See docs/publishing.md.
 
-From this checkout, use a current stable Rust toolchain, linker and Make.
+From this checkout, use current stable Rust, Git, a native linker and Make. CI targets Linux x86-64 and ARM64, plus Apple Silicon and Intel macOS. GitHub release archives target Linux x86-64. See docs/development.md for native verification.
 
 ```sh
 make setup
