@@ -19,7 +19,7 @@ mailops audit
 mailops plan
 ```
 
-Import leaves existing resources unmanaged. Run `mailops manage hello@example.org` for an existing alias before editing it. Review every action in a saved plan before approving it. Keep credentials, local state, plans and inventory private.
+Import leaves existing resources unmanaged. Run `mailops manage hello@example.org` for an existing alias before editing it. Preview a local change with `mailops aliases disable hello@example.org --dry-run`. Omit `--dry-run` to update the owning TOML file offline. Review every action in a saved plan before approving it. Keep credentials, local state, plans and inventory private.
 
 SimpleLogin and addy.io support selected changes. Cloudflare Email Routing, Stalwart, Fastmail, Google Workspace, Gmail, Microsoft 365 and Proton SCIM provide experimental read-only inspection. Coverage varies by provider. The test suite uses synthetic data.
 

@@ -1,3 +1,7 @@
+# 20261222.0.6 — unreleased
+
+Edit alias declarations offline with add, enable, disable, describe, route and remove. Preview changes with --dry-run in single-file and split configurations. Ownership stays separate.
+
 # 20261222.0.5 — unreleased
 
 Preview and commit bulk alias management and release by domain, address pattern, explicit list or all aliases. Validate all selected bindings before a single local state write.

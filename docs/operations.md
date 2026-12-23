@@ -29,6 +29,26 @@ Each listed file contains one or more complete domains under the same domains ta
 
 All commands load the same resolved configuration. Formatting operates on the root and each include separately. A layout-only split preserves managed bindings, journal and reviewed plan contents. To undo the split, restore the original root from the backup after accounting for any subsequent edits. Unlisted files are then inert. In your private config repository track the root and its referenced files together, never .mailops/. Older binaries reject the include key. Use a split-aware version for CI too.
 
+## Edit aliases offline
+
+Use a full lowercase alias address and the mailbox labels from your configuration. These commands need no credentials. They validate the combined configuration and update only the root or included file containing the domain. Each command accepts `--dry-run` to preview without writing and `--json` to report the address, before and after values, and whether a file was written. Treat that output as private.
+
+```sh
+mailops aliases add events@mail.example.org --mailbox personal --description "Events" --dry-run
+mailops aliases describe hello@mail.example.org "Support desk"
+mailops aliases route hello@mail.example.org --mailbox personal --mailbox work
+mailops aliases disable hello@mail.example.org
+mailops aliases enable hello@mail.example.org
+mailops aliases remove hello@mail.example.org --dry-run
+```
+
+- Add requires an existing domain declaration and a provider supporting creation. It sets enabled and create_if_missing to true. Review the proposed creation against verified destinations with `mailops plan`. A local edit cannot establish whether an address is already in use.
+- Route replaces **all** destinations. Repeat --mailbox for each label you want to keep. Every label must belong to the same provider account. Reordering alone leaves the file unchanged.
+- Describe accepts an empty string to clear a note. Enable and disable change the desired forwarding status. For an existing alias, manage it before planning a remote update.
+- Remove leaves the remote alias active if it was active. To stop tracking a managed alias, run `mailops unmanage hello@mail.example.org` before removing the declaration. If you removed a managed declaration by mistake, restore it from your private history.
+
+Review the diff and generate a fresh plan after editing. Only an approved apply can change forwarding. The editor checks for concurrent changes and atomically replaces the edited file with permissions 0600. Avoid editing the same configuration in another process during the write.
+
 ## Directory and settings assertions
 
 See docs/identities.md for Fastmail, Workspace, Gmail, Microsoft 365 and Proton SCIM. Use `mailops identities list` to inspect settings separately from routing aliases. Run `mailops audit` for counts, `mailops audit --details` to include addresses or `mailops audit --json` for structured reports. Audit covers the provider-visible inventory and some missing declarations. Drift checks all declared settings. OAuth and external credential setup is in docs/auth.md.

@@ -80,7 +80,8 @@ Substitute a real imported address. The manage command checks that the address e
 
 ```sh
 mailops manage hello@mail.example.org
-# Edit the alias description, enabled flag or mailbox references in mailops.toml.
+mailops aliases describe hello@mail.example.org "General inquiries" --dry-run
+mailops aliases describe hello@mail.example.org "General inquiries"
 mailops validate
 mailops plan --out reviewed.plan
 # Inspect the file and command output before approving.
@@ -89,7 +90,11 @@ mailops drift
 mailops plan
 ```
 
-After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. No deletion command exists. Use enabled = false to stop forwarding.
+After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. To stop forwarding, use `mailops aliases disable hello@mail.example.org` and review and apply a new plan.
+
+## Edit aliases offline
+
+Use `mailops aliases add`, `enable`, `disable`, `describe`, `route` or `remove` to edit the TOML file that declares the domain. All six accept `--dry-run` and `--json`. They leave provider data and ownership untouched. **Remove only drops the declaration.** See docs/operations.md for routing, creation and ownership examples.
 
 ## Manage aliases in bulk
 

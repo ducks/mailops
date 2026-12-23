@@ -22,6 +22,7 @@ Start in crates/mailops/tests/workflow.rs and follow the description edit throug
 | File | Responsibility |
 | --- | --- |
 | crates/mailops/src/main.rs | Parse commands, resolve accounts, load configuration and present results |
+| crates/mailops/src/alias.rs and config.rs | Edit local alias declarations and verify the combined configuration before replacing the owning file |
 | crates/mailops-core/src/lib.rs | Parse strict versioned TOML and validate references and capabilities |
 | crates/mailops-core/src/provider/mod.rs | Define normalized snapshots, capabilities, actions and provider traits |
 | crates/mailops-provider/src/ | Registry, credential helpers, bearer transport and all provider adapters |

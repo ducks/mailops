@@ -1591,3 +1591,6 @@ fn split_never_replaces_existing_files() {
 
 #[path = "ownership/bulk.rs"]
 mod ownership;
+
+#[path = "aliases/edit.rs"]
+mod alias_edit;
