@@ -1,9 +1,10 @@
-name: Feature or provider request
-description: Suggest a workflow, improvement or new provider
+name: Feature request
+description: Suggest a CLI, workflow or documentation improvement
 body:
   - type: markdown
     attributes:
       value: |
+        For new providers or missing provider capabilities, choose Provider request.
         This report is public. Use fictitious addresses and public documentation only.
         Report security concerns privately at https://github.com/ducks/mailops/security/advisories/new
   - type: textarea
@@ -20,16 +21,10 @@ body:
       options:
         - Inspection, audit or import
         - Planning or drift detection
-        - Provider changes
         - Local tooling or documentation
         - Other
     validations:
       required: true
-  - type: textarea
-    id: evidence
-    attributes:
-      label: Provider support and constraints
-      description: Link public API references and describe permissions or subscription limits, if known.
   - type: textarea
     id: safety
     attributes:

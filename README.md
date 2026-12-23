@@ -26,6 +26,8 @@ All adapters have offline fixture tests. Live evidence below describes specific 
 | microsoft365 | `MICROSOFT365_ACCESS_TOKEN` | Read-only Graph users and SMTP assignments | docs/identities.md | Fixture only |
 | proton | `PROTON_SCIM_TOKEN` | Read-only organization SCIM users | docs/identities.md | Fixture only |
 
+Tried an adapter? Share a **Provider compatibility report** at https://github.com/ducks/mailops/issues/new/choose even if you only tested read access. Use **Provider request** for a missing integration or capability. Keep account details private.
+
 Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. Read-only differences block apply.
 
 See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offline walkthrough and a map of the code.

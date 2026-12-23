@@ -1,0 +1,52 @@
+name: Provider request
+description: Request a new provider or a missing capability for an existing adapter
+title: "[Provider] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This request is public. Use example.org addresses and public documentation only.
+        Never share credentials, account identifiers, private URLs, configuration or API responses.
+        Report security concerns privately at https://github.com/ducks/mailops/security/advisories/new
+  - type: input
+    id: provider
+    attributes:
+      label: Provider or server software
+      description: Give the public product name. Omit your organization and server address.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: What would you like MailOps to support?
+      options:
+        - A new provider
+        - A missing capability on an existing provider
+        - A different deployment or API version
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: First useful workflow
+      description: Which resource would you inspect or change? Would read-only access meet your needs?
+      placeholder: Import forwarding destinations for hello@example.org and flag unexpected changes.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Public API documentation and constraints
+      description: Link official docs or source if available. Mention known permissions, subscription limits or verification steps.
+  - type: textarea
+    id: safeguards
+    attributes:
+      label: Delivery impact
+      description: If this changes routing, what should a reviewer verify before and after applying it?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy review
+      options:
+        - label: I removed private data from the title and description.
+          required: true
