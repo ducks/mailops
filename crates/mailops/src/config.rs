@@ -63,6 +63,9 @@ impl Files {
             parts,
         })
     }
+    pub fn health(&self) -> mailops_core::health::Health {
+        self.document.health.clone().unwrap_or_default()
+    }
     pub fn resolved(&self) -> Result<Config> {
         self.document.resolve(&self.parts)
     }
@@ -110,6 +113,7 @@ impl Files {
             return Err(local("destination directory already exists"));
         }
         let mut document = Document {
+            health: self.document.health.clone(),
             root,
             paths: Vec::new(),
         };
@@ -148,7 +152,8 @@ impl Files {
             save(&path, body.as_bytes(), false).map_err(local)?
         }
         let staged = Self::read(self.root.clone(), text.clone()).map_err(invalid)?;
-        if staged.resolved().map_err(invalid)? != self.document.root
+        if staged.document.health != self.document.health
+            || staged.resolved().map_err(invalid)? != self.document.root
             || fs::read_to_string(&self.root).map_err(local)? != self.original
         {
             return Err(local(

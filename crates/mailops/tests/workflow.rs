@@ -1618,3 +1618,6 @@ mod ownership;
 
 #[path = "aliases/edit.rs"]
 mod alias_edit;
+
+#[path = "diagnostics/health.rs"]
+mod health;

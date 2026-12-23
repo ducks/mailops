@@ -35,6 +35,10 @@ Start in crates/mailops/tests/workflow.rs and follow the description edit throug
 
 crates/mailops/tests/providers/inspection.rs exercises read-only adapters through HTTP, CLI import, identity listing, audit and drift. Keep sending identities and account status separate from inbound routing. Check docs/identities.md for coverage.
 
+## Diagnostics
+
+Run `make doctor` to inspect the synthetic config offline. The check catalog, policies, findings and routing graph live in crates/mailops-core/src/health/. The root Document preserves health across edits while planning consumes only the resolved Config. The doctor runner in crates/mailops/src/doctor.rs schedules inventory, DNS and mail checks. DNS tests inject a Resolver. Service tests use in-memory TLS and scripted exchanges. CLI tests in crates/mailops/tests/diagnostics/health.rs verify filtering, redaction, timeouts and read-only requests. Never use the operator inventory as a test fixture.
+
 ## What to preserve
 
 - Import and planning are read-only against providers. Import leaves existing resources unmanaged. Removing a declaration never authorizes deletion. Preserve dynamically created aliases.

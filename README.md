@@ -53,6 +53,24 @@ For an offline tour after dependency setup, run `make demo`. The example uses re
 
 Run `mailops demo` from any directory. It imports a synthetic account into memory, manages one address, changes its routing, verifies the simulated update and detects an external change. No credentials, network or files are used. Add `--json` to inspect the actions. After configuring an account, use `mailops doctor --offline` to check the file or `mailops doctor` to probe read access.
 
+## Check infrastructure health
+
+- `plan` previews changes and conflicts.
+- `drift` detects differences between declared configuration and provider inventory.
+- `doctor` checks operational health, including risks that match your configuration.
+
+```sh
+mailops doctor --list-checks
+mailops doctor --offline --check routing
+mailops doctor --domain mail.example.org --check dns
+mailops doctor --provider simplelogin --check auth.api
+mailops doctor --strict --output json
+```
+
+Doctor uses read-only discovery and never applies a plan. DNS checks use dig and require explicit selection or health settings. Optional IMAP and SMTP checks use implicit TLS and require separate login configuration. Cross-domain forwarding can warrant review even when it works correctly. A warning cannot establish a message authentication or delivery failure.
+
+Try `make doctor` offline. See docs/health.md for policy overrides, provider coverage, privacy, scheduling and exit codes. The expanded checks require the development build until the next release.
+
 ## Import a SimpleLogin account
 
 In SimpleLogin settings, generate a dedicated API key. Supply it through your secret manager as SIMPLELOGIN_API_KEY. See https://simplelogin.io/docs/ and docs/plan.md for API details. Run the following in an empty private directory.

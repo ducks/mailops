@@ -1,0 +1,35 @@
+version = 1
+
+[providers.demo]
+type = "simplelogin"
+api_key_env = "MAILOPS_DEMO_KEY"
+
+[mailboxes.personal]
+provider = "demo"
+address = "personal@example.com"
+
+[domains."mail.example.org"]
+provider = "demo"
+catch_all = false
+
+[domains."mail.example.org".aliases.hello]
+enabled = true
+mailboxes = ["personal"]
+
+[health]
+timeout_seconds = 15
+
+[health.defaults]
+isolate = true
+allow_catch_all = false
+dns = true
+require_spf = true
+require_dmarc = true
+
+[health.domains."mail.example.org"]
+selectors = ["news"]
+expected_mx = ["10 mx.example.org."]
+
+[health.domains."mail.example.org".policy]
+allow_to = ["example.com"]
+require_dkim = true

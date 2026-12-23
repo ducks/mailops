@@ -24,8 +24,10 @@ struct Record {
     kind: String,
     value: String,
 }
-fn lookup(name: &str, kind: &str) -> Result<Vec<String>> {
-    let result = std::process::Command::new("dig")
+pub(crate) fn command(name: &str, kind: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new("dig");
+    cmd.env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .args([
             "-r",
             "+time=4",
@@ -33,9 +35,16 @@ fn lookup(name: &str, kind: &str) -> Result<Vec<String>> {
             "+noall",
             "+comments",
             "+answer",
+            "-q",
             &format!("{name}."),
+            "-t",
             kind,
-        ])
+        ]);
+    cmd
+}
+
+fn lookup(name: &str, kind: &str) -> Result<Vec<String>> {
+    let result = command(name, kind)
         .output()
         .map_err(|_| "install dig for DNS inspection")?;
     let output = String::from_utf8_lossy(&result.stdout);

@@ -4,6 +4,9 @@ Release dates use UTC and reflect publication on crates.io. Each release covers 
 
 ## Unreleased
 
+- Extend doctor with read-only routing and catch-all audits, opt-in DNS and TLS checks, and explicitly configured IMAP and SMTP authentication. Add optional root health policies, stable check IDs, JSON findings, filters, timeouts and strict mode. Health failures use exit 5.
+- With a config present, doctor --provider now filters configured accounts. Use an empty directory or explicit endpoint or credential override for a standalone pre-import probe.
+
 - Maintainers can publish a tested Linux x86-64 archive and SHA-256 checksum through the manual GitHub release workflow.
 
 ## 20261222.0.6 — 2026-12-23
