@@ -8,7 +8,7 @@ This is an initial Linux CLI. The automated suite uses synthetic accounts and HT
 
 ![Offline MailOps demo importing one synthetic alias, reviewing its route, verifying a simulated apply and detecting drift](docs/demo.gif)
 
-Try `mailops demo` without an account. A text walkthrough is available in [Try it offline](#try-it-offline).
+**Start with docs/quickstart.md** to install MailOps, change one SimpleLogin note and verify zero drift. Try `mailops demo` without an account.
 
 ## Provider maturity
 
@@ -32,7 +32,7 @@ See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offl
 
 ## Install
 
-The CLI package and binary are both named `mailops`. After the first crates.io release, install it with `cargo install mailops --locked`. The other packages are `mailops-core` for configuration, planning and provider contracts and `mailops-provider` for all adapters. The three share a DateVer release. See docs/publishing.md.
+The CLI package and binary are both named `mailops`. Install it from crates.io with `cargo install mailops --locked`. The other packages are `mailops-core` for configuration, planning and provider contracts and `mailops-provider` for all adapters. The three share a DateVer release. See docs/publishing.md.
 
 From this checkout, use a current stable Rust toolchain, linker and Make.
 
@@ -76,21 +76,7 @@ Run `mailops aliases list --least-recent` to compare retained events. SimpleLogi
 
 ## Change one alias
 
-Substitute a real imported address. The manage command checks that the address exists and records its provider ID locally.
-
-```sh
-mailops manage hello@mail.example.org
-mailops aliases describe hello@mail.example.org "General inquiries" --dry-run
-mailops aliases describe hello@mail.example.org "General inquiries"
-mailops validate
-mailops plan --out reviewed.plan
-# Inspect the file and command output before approving.
-mailops apply reviewed.plan --yes
-mailops drift
-mailops plan
-```
-
-After successful convergence the last plan should report zero changes. Running apply requires a reviewed file and explicit approval. An old file can become stale immediately after a write. To stop forwarding, use `mailops aliases disable hello@mail.example.org` and review and apply a new plan.
+Follow docs/quickstart.md to manage an existing alias, preview a local description edit, approve the saved plan and verify the result. To stop forwarding, use `mailops aliases disable hello@mail.example.org` and review and apply a new plan.
 
 ## Edit aliases offline
 

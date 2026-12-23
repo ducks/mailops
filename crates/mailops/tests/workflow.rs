@@ -490,29 +490,53 @@ fn dns_diff_flags_unexpected_mx_without_touching_real_dns() {
 
 #[test]
 fn description_edit_sends_only_note_and_converges() {
-    let mut replies = manage_then_observe(3);
+    // Follow docs/quickstart.md from a fresh directory through a second clean plan.
+    let mut replies = bulk_one(ALIAS, false);
+    replies.extend(snapshot(ALIAS));
+    replies.extend(manage_then_observe(3));
     replies.push(("PATCH /api/aliases/3", 200, "{}".into()));
     let updated = ALIAS.replace("General", "New");
     replies.extend(snapshot(&updated));
     replies.extend(bulk_one(&updated, true));
+    replies.extend(snapshot(&updated));
     let (url, h) = server(replies);
-    let dir = fixture(&url);
-    assert!(run(&dir, &["manage", KEY]).status.success());
+    let dir = TempDir::new().unwrap();
+    let check = |args: &[&str]| {
+        let out = run(&dir, args);
+        assert!(out.status.success(), "{args:?} {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    check(&[
+        "import",
+        "--provider",
+        "simplelogin",
+        "--alias",
+        KEY,
+        "--base-url",
+        &url,
+    ]);
+    check(&["validate"]);
+    let initial = check(&["plan"]);
+    assert!(initial.contains("0 changes, 0 deletions, 0 managed") && !initial.contains('!'));
+    check(&["manage", KEY]);
     let path = dir.path().join("mailops.toml");
-    std::fs::write(
-        &path,
-        std::fs::read_to_string(&path)
-            .unwrap()
-            .replace("General", "New"),
-    )
-    .unwrap();
-    assert!(run(&dir, &["plan", "--out", "note.plan"]).status.success());
+    let original = std::fs::read(&path).unwrap();
+    check(&["aliases", "describe", KEY, "New inquiries", "--dry-run"]);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    check(&["aliases", "describe", KEY, "New inquiries"]);
+    check(&["validate"]);
+    let plan = check(&["plan", "--out", "note.plan"]);
+    assert!(plan.contains(r#"description  "General inquiries" -> "New inquiries""#));
+    assert!(plan.contains("1 change, 0 deletions, 1 managed") && !plan.contains('!'));
     let unapproved = run(&dir, &["apply", "note.plan"]);
     assert_eq!(unapproved.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&unapproved.stderr).contains("--yes"));
     let approved = run(&dir, &["apply", "note.plan", "--yes"]);
     assert!(approved.status.success(), "{approved:?}");
-    assert!(run(&dir, &["drift"]).status.success());
+    for command in ["drift", "plan"] {
+        let result = check(&[command]);
+        assert!(result.contains("0 changes, 0 deletions, 1 managed") && !result.contains('!'));
+    }
     let requests = h.join().unwrap();
     let writes: Vec<_> = requests.iter().filter(|s| !s.starts_with("GET ")).collect();
     assert_eq!(writes.len(), 1);
