@@ -11,6 +11,54 @@ pub(super) trait Resolver {
         self.lookup(name, kind).await
     }
 }
+type Records = BTreeSet<(String, Vec<String>)>;
+// Capture the records used by the diagnostic without a second DNS request.
+pub(super) struct Observed<'a, R> {
+    inner: &'a R,
+    check: Check,
+    records: std::cell::RefCell<Option<Records>>,
+}
+impl<'a, R> Observed<'a, R> {
+    pub(super) fn new(inner: &'a R, check: Check, enabled: bool) -> Self {
+        Self {
+            inner,
+            check,
+            records: std::cell::RefCell::new(enabled.then(Default::default)),
+        }
+    }
+    pub(super) fn fingerprint(self) -> Option<String> {
+        let records = self.records.into_inner()?;
+        (!records.is_empty()).then(|| history::digest(&records))
+    }
+}
+impl<R: Resolver> Resolver for Observed<'_, R> {
+    async fn lookup(&self, name: &str, kind: &str) -> Query<Vec<String>> {
+        let answers = self.inner.lookup(name, kind).await.inspect_err(|_| {
+            // A failing selector can otherwise mask another selector's timeout.
+            self.records.replace(None);
+        })?;
+        if let Some(records) = self.records.borrow_mut().as_mut()
+            && (kind == "TXT" || kind == "MX" && self.check.id == MX.id)
+        {
+            let mut values: Vec<_> = answers
+                .iter()
+                .filter(|v| match self.check.id {
+                    "dns.spf" => spf::is_record(v),
+                    "dns.dmarc" => policy::is_dmarc(v),
+                    _ => true,
+                })
+                .cloned()
+                .collect();
+            values.sort();
+            values.dedup();
+            records.insert((name.to_ascii_lowercase(), values));
+        }
+        Ok(answers)
+    }
+    async fn mx_address(&self, name: &str, kind: &str) -> Query<Vec<String>> {
+        self.inner.mx_address(name, kind).await
+    }
+}
 pub(super) struct Dig;
 fn unavailable() -> Verdict {
     (Unknown, "DNS response unavailable or incomplete".into())

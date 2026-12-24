@@ -282,3 +282,87 @@ fn unsupported_domain_checks_skip_before_resolving_a_provider_key() {
     assert_eq!(report["summary"]["skip"], 2);
     assert_eq!(report["accounts"]["simplelogin"]["status"], "not requested");
 }
+
+#[test]
+fn history_tracks_policy_changes_through_outages_and_isolates_schedules() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = config(&format!(
+        "{EXAMPLE}\n[health.domains.'mail.example.org']\nselectors=['one']\n"
+    ));
+    let dig = d.path().join("dig");
+    let check = |records: &str, filter: &str, code: i32| {
+        fs::write(
+            &dig,
+            format!("#!/bin/sh\necho ';; status: NOERROR,'\n{records}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&dig, fs::Permissions::from_mode(0o700)).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+            .current_dir(&d)
+            .env_clear()
+            .env("PATH", d.path())
+            .args(["doctor", "--check", filter, "--history", "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(code), "{o:?}");
+        serde_json::from_slice::<Value>(&o.stdout).unwrap()["history"]["events"].clone()
+    };
+    let first = "echo 'mail.example.org. 60 IN TXT \"v=spf1 -all\"'";
+    let next = "echo 'mail.example.org. 60 IN TXT \"v=spf1 ip4:192.0.2.1 -all\"'";
+    assert_eq!(check(first, "dns.spf", 0), serde_json::json!([]));
+    assert_eq!(
+        check(
+            &format!("{first}\necho 'mail.example.org. 60 IN TXT \"unrelated\"'"),
+            "dns.spf",
+            0
+        ),
+        serde_json::json!([])
+    );
+    assert_eq!(check("exit 1", "dns.spf", 3)[0]["status"], "unknown");
+    let dm = "echo '_dmarc.mail.example.org. 60 IN TXT \"v=DMARC1; p=reject\"'";
+    check(dm, "dns.dmarc", 0);
+    assert_eq!(
+        check(&dm.replace("reject", "quarantine"), "dns.dmarc", 4)[0]["dns_changed"],
+        true
+    );
+    let key = "echo 'one._domainkey.mail.example.org. 60 IN TXT \"v=DKIM1; k=ed25519; p=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\"'";
+    check(key, "dns.dkim", 0);
+    assert_eq!(
+        check(&key.replace("AQEB", "AgIC"), "dns.dkim", 4)[0]["dns_changed"],
+        true
+    );
+    let event = check(next, "dns.spf", 4);
+    assert_eq!(event[0]["previous"], "unknown");
+    assert_eq!(event[0]["dns_changed"], true);
+    assert_eq!(check(next, "dns.spf", 0), serde_json::json!([]));
+    for entry in fs::read_dir(d.path().join(".mailops/health")).unwrap() {
+        let path = entry.unwrap().path().join("history.json");
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        let data = fs::read_to_string(path).unwrap();
+        for raw in ["192.0.2.1", "AQEB", "quarantine", "@", "evidence"] {
+            assert!(!data.contains(raw));
+        }
+    }
+}
+
+#[test]
+fn webhook_requires_explicit_online_opt_in_and_redacts_invalid_urls() {
+    let d = config(EXAMPLE);
+    for flags in [
+        &["--notify"][..],
+        &["--history", "--offline"],
+        &["--history", "--notify"],
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_mailops"))
+            .current_dir(&d)
+            .env_clear()
+            .env("MAILOPS_WEBHOOK_URL", "http://localhost/secret-value")
+            .arg("doctor")
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(2), "{o:?}");
+        assert!(!format!("{o:?}").contains("secret-value"));
+    }
+    assert!(!d.path().join(".mailops").exists());
+}

@@ -69,7 +69,9 @@ mailops doctor --strict --output json
 
 Doctor uses read-only discovery and never applies a plan. DNS checks use dig and require explicit selection or health settings. Optional IMAP and SMTP checks use implicit TLS and require separate login configuration. Cross-domain forwarding can warrant review even when it works correctly. A warning cannot establish a message authentication or delivery failure.
 
-Try `make doctor` offline. See docs/health.md for policy overrides, provider coverage, privacy, scheduling and exit codes. The expanded checks require the development build until the next release.
+Use `mailops doctor --check dns.spf,dns.dkim,dns.dmarc --history` on a timer to flag DNS changes even when records still pass. For configured workspaces, `mailops doctor --check auth.imap --history --notify` reports login failures and recoveries to an HTTPS webhook supplied through MAILOPS_WEBHOOK_URL. Keep .mailops/ private and persistent between runs.
+
+Try `make doctor` offline. See docs/health.md for policy overrides, provider coverage, privacy, scheduling and exit codes. The expanded checks require MailOps 20261223.0.1 or later.
 
 ## Import a SimpleLogin account
 

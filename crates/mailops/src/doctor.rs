@@ -5,6 +5,7 @@ use mailops_core::health::*;
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
 mod dns;
+mod history;
 mod service;
 
 #[derive(clap::Args)]
@@ -27,6 +28,12 @@ pub struct Options {
     /// Never access the network, credentials or helpers.
     #[arg(long)]
     offline: bool,
+    /// Compare with the last run and retain local health transitions.
+    #[arg(long, conflicts_with_all=["offline","list_checks","base_url","api_key_env"])]
+    history: bool,
+    /// POST changes to MAILOPS_WEBHOOK_URL (HTTPS).
+    #[arg(long, requires = "history")]
+    notify: bool,
     /// Treat warnings as failures.
     #[arg(long)]
     strict: bool,
@@ -116,6 +123,11 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
     if opt.list_checks {
         return Ok(json!({"checks":selected}));
     }
+    if opt.history && !path.try_exists().map_err(local)? {
+        return Err(invalid(
+            "health history requires a configuration file".into(),
+        ));
+    }
     let (config, health) = opt.load(path)?;
     config.validate(resolve).map_err(invalid)?;
     let limit = Duration::from_secs(opt.timeout.or(health.timeout_seconds).unwrap_or(30));
@@ -144,6 +156,11 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
     {
         return Err(invalid("ambiguous provider and account label".into()));
     }
+    let history = opt
+        .history
+        .then(|| history::Session::open(path, opt, &selected))
+        .transpose()?;
+    let mut fingerprints = Map::new();
     for (name, a) in &config.providers {
         if opt
             .provider
@@ -284,9 +301,16 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
             let (status, evidence) = if !enabled || opt.offline {
                 (Skip, "DNS disabled or offline".into())
             } else {
-                timeout(limit, dns::inspect(&dns::Dig, d, *check, &settings))
+                let resolver = dns::Observed::new(&dns::Dig, *check, opt.history);
+                let verdict = timeout(limit, dns::inspect(&resolver, d, *check, &settings))
                     .await
-                    .unwrap_or((Unknown, "DNS check timed out".into()))
+                    .unwrap_or((Unknown, "DNS check timed out".into()));
+                if !matches!(verdict.0, Unknown | Skip)
+                    && let Some(hash) = resolver.fingerprint()
+                {
+                    fingerprints.insert(format!("{}:{d}", check.id), hash);
+                }
+                verdict
             };
             results.push(check.finding(name, Some(d), start, status, evidence));
         }
@@ -338,10 +362,14 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
     } else {
         0
     };
-    Ok(
-        json!({"configuration":"valid","ok":code==0,"exit_code":code,"accounts":accounts,"writes":"not tested","results":results,
-        "summary":{"pass":count(Pass),"warn":count(Warn),"fail":count(Fail),"skip":count(Skip),"unknown":count(Unknown)}}),
-    )
+    let mut report = json!({"configuration":"valid","ok":code==0,"exit_code":code,"accounts":accounts,"writes":"not tested","results":results,
+        "summary":{"pass":count(Pass),"warn":count(Warn),"fail":count(Fail),"skip":count(Skip),"unknown":count(Unknown)}});
+    if let Some(session) = history {
+        session
+            .finish(&results, &fingerprints, limit, &mut report)
+            .await?;
+    }
+    Ok(report)
 }
 pub fn print(v: &Value) {
     if let Some(items) = v["checks"].as_array() {
@@ -375,6 +403,26 @@ pub fn print(v: &Value) {
         if matches!(status, "warn" | "fail" | "unknown") {
             println!("          {}", item["remediation"].as_str().unwrap())
         }
+    }
+    if let Some(events) = v["history"]["events"].as_array() {
+        for e in events {
+            println!(
+                "  CHANGE {} {} {}  {} -> {}{}",
+                e["account"].as_str().unwrap().escape_debug(),
+                e["domain"].as_str().unwrap_or(""),
+                e["id"].as_str().unwrap(),
+                e["previous"].as_str().unwrap_or("initial"),
+                e["status"].as_str().unwrap(),
+                if e["dns_changed"] == true {
+                    " (DNS records changed)"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+    if let Some(status) = v["notification"].as_str() {
+        println!("Webhook {status}");
     }
     let s = &v["summary"];
     println!(

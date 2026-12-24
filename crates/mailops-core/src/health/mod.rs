@@ -136,7 +136,7 @@ pub fn mx(record: &str) -> Option<(u16, String)> {
         .then(|| (priority, host.to_owned()))
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pass,

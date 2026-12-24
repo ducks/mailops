@@ -1,4 +1,10 @@
 use super::*;
+pub(super) fn is_dmarc(v: &str) -> bool {
+    v.split(';')
+        .next()
+        .is_some_and(|first| first.replace(' ', "").eq_ignore_ascii_case("v=DMARC1"))
+}
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use x509_parser::{
     prelude::{FromDer, SubjectPublicKeyInfo},
@@ -48,11 +54,7 @@ pub(super) async fn dmarc(r: &impl Resolver, d: &str, required: bool) -> Query<V
     // RFC 9989 tree walk, at most the author and seven suffixes.
     loop {
         let txt = r.lookup(&format!("_dmarc.{current}"), "TXT").await?;
-        let mut records = txt.iter().filter(|v| {
-            v.split(';')
-                .next()
-                .is_some_and(|first| first.replace(' ', "").eq_ignore_ascii_case("v=DMARC1"))
-        });
+        let mut records = txt.iter().filter(|v| is_dmarc(v));
         if let Some(record) = records.next() {
             if records.next().is_some() {
                 return Err(bad("Multiple DMARC records"));

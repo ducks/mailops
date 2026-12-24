@@ -1,12 +1,14 @@
 # MailOps changelog
 
-Release dates use UTC and reflect publication on crates.io. Each release covers `mailops`, `mailops-core` and `mailops-provider`.
+Release dates use UTC. Each version covers `mailops`, `mailops-core` and `mailops-provider`.
 
 ## Unreleased
 
+## 20261223.0.1 — 2026-12-24
+
+- Add optional doctor --history for DNS changes and health transitions. Use --notify for HTTPS alerts on new issues and recoveries, with pending delivery retried on the next scheduled run.
 - Extend doctor with read-only routing and catch-all audits, opt-in DNS and TLS checks, and explicitly configured IMAP and SMTP authentication. Add optional root health policies, stable check IDs, JSON findings, filters, timeouts and strict mode. Health failures use exit 5.
 - With a config present, doctor --provider now filters configured accounts. Use an empty directory or explicit endpoint or credential override for a standalone pre-import probe.
-
 - Maintainers can publish a tested Linux x86-64 archive and SHA-256 checksum through the manual GitHub release workflow.
 
 ## 20261222.0.6 — 2026-12-23
