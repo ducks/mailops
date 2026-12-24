@@ -16,6 +16,8 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6"
 clap_complete_nushell = "4.6"
 httpdate = "1"
+ring = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 mailops-core.workspace = true
 mailops-provider.workspace = true
 serde.workspace = true

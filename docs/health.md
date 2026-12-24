@@ -119,6 +119,43 @@ To enable login, set authenticate and both environment references. Without login
 
 One run attempts each configured login at most once. Repeated runs still count toward provider lockouts. Avoid configuring the same login under different variable names and pause scheduled checks after a rejection. The checker never issues FETCH, SELECT, MAIL FROM, RCPT TO or DATA. Trust uses the Rustls public roots. Private certificate authorities require separate verification.
 
+## Health history and alerts
+
+Run the same command on a timer from a persistent, private configuration directory. Use separate schedules for DNS on a transactional domain and a login on a hosted workspace. Adjust names and declare active DKIM selectors. Configure IMAP as above and check for a pass before relying on alerts.
+
+```sh
+mailops doctor --domain tx.example.org --check dns.spf,dns.dkim,dns.dmarc --history
+mailops doctor --domain work.example.org --check auth.imap,tls.imap --history
+```
+
+Plain doctor leaves no history. With `--history`, the first successful check establishes a baseline. The next run compares each account, domain and check to its last observation. The baseline advances automatically. Compare this with `mailops drift`, which checks remote inventory against declarations. A change between two healthy DNS policies merits review even when neither policy fails validation.
+
+MailOps compares SHA-256 fingerprints of the resolved MX set, SPF records including visited includes and redirects, DMARC records along the policy walk and keys for declared DKIM selectors. Answer order, TTLs, unrelated TXT at the SPF owner and address rotation are ignored. Formatting edits, selector configuration changes and provider key rotations can trigger alerts. A CNAME change with identical final data can go unnoticed. Unknown or skipped checks preserve the previous fingerprint. A scheduled poll cannot detect changes reversed between runs.
+
+The latest observations and up to 30 runs of transition history live under .mailops/health/ in private directories (0700) and atomic files (0600). Runs are scoped by config filename, domain and provider filters, selected checks, automatic versus explicit selection and notification mode. Changing scope starts a separate baseline. Concurrent runs in one scope fail fast. Checks that disappear from the configuration drop out of the baseline. Keep this directory private and out of Git. Inspect recent events locally with the following command.
+
+```sh
+jq '.runs[] | select(.events | length > 0)' .mailops/health/*/history.json
+```
+
+### HTTPS webhook
+
+Set MAILOPS_WEBHOOK_URL through the scheduler's secret store. Use an HTTPS endpoint that accepts arbitrary JSON POST requests, without URL userinfo or fragments. Add `--notify` to the scheduled command. There is no automatic notification without this flag. Both history and alerts require a config and an online run. Use a separate alert channel for the mailbox being checked.
+
+```sh
+mailops doctor --domain work.example.org --check auth.imap,tls.imap --history --notify --json
+```
+
+The first warning, failure or unknown triggers a notification. Later changes in status, including recovery and loss of coverage, and changes to DNS fingerprints also trigger notifications. Identical observations stay quiet. A skip means there was no measurement. Alerts report status transitions, so two different failures with the same status can look identical. Review the current doctor evidence locally to investigate.
+
+The JSON report adds history.events for this run and notification when delivery was attempted. The webhook receives pending runs in order, with Unix timestamps in seconds. It discloses account labels, domain names, check IDs and outcomes. It excludes evidence, routes, DNS values, fingerprints and secrets even with `--details`.
+
+```json
+{"version":1,"runs":[{"timestamp":1798000000,"events":[{"account":"work","domain":"work.example.org","id":"auth.imap","previous":"pass","status":"fail","dns_changed":false}]}]}
+```
+
+MailOps saves pending events before POST and acknowledges only a 2xx response. Redirects are refused. Failed batches retry on the next matching scheduled run, including any intervening recovery. After an ambiguous timeout or crash a receiver may see duplicates. Changing the endpoint sends any pending events to the new destination. Pending runs take priority over routine history. If all 30 slots are pending and the receiver remains unavailable, recording stops with exit 1 until delivery succeeds. Monitor job failures independently so a broken webhook or stopped timer is visible.
+
 ## Automation
 
 JSON includes results with stable id, category, name, description, account, optional domain, lowercase status, evidence, remediation and duration_ms. Summary counts use pass, warn, fail, skip and unknown. Skips mean the check was disabled, unsupported or inapplicable. Unknown means evidence was insufficient. Check the counts before assuming coverage. The original accounts, configuration, ok and writes fields remain available.
@@ -128,7 +165,8 @@ JSON includes results with stable id, category, name, description, account, opti
 | 0 | No failures or unknowns. Warnings are allowed unless strict. Skips are neutral. |
 | 1 | Local file or I/O error. |
 | 2 | Invalid CLI, configuration or filter. |
-| 3 | API probe error or inconclusive check. API errors retain precedence for compatibility. |
+| 3 | API probe error, inconclusive check or pending webhook delivery. API and delivery errors take precedence. |
+| 4 | DNS records changed with --history and no higher priority health or delivery error. |
 | 5 | Health failure or a warning with --strict. Takes precedence over an unknown outside the API probe. |
 
 Checks run sequentially to limit concurrent network activity. `--timeout` overrides timeout_seconds, default 30 seconds, range 1–300. The limit applies independently to each inventory discovery, DNS diagnostic, service handshake and authentication stage. Use a scheduler deadline for the entire run.
@@ -139,7 +177,7 @@ For example, schedule a credential-free DNS audit in a private cron job. Use abs
 17 6 * * * cd /srv/mailops && umask 077 && /usr/local/bin/mailops doctor --check dns --strict --json > /srv/mailops/.mailops/health-report.json
 ```
 
-Use a separate trusted job for credentialed probes. A timer should never run apply automatically. History, notifications, synthetic delivery and inbox inspection are outside doctor.
+Use a separate trusted job for credentialed probes. A timer should never run apply automatically. For recurring alerts, add --history --notify as described above and keep the working directory persistent. Synthetic delivery and inbox inspection remain outside doctor.
 
 ### systemd user timer
 

@@ -37,6 +37,25 @@ pub struct Entry {
     pub action: Action,
     pub status: String,
 }
+pub fn private_dir(root: &Path, preview: bool) -> Io<bool> {
+    if preview {
+        if !root.try_exists()? {
+            return Ok(false);
+        }
+    } else {
+        match fs::DirBuilder::new().mode(0o700).create(root) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+    }
+    let meta = root.symlink_metadata()?;
+    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+        return Err(io::Error::other(
+            "expected private .mailops directory (0700)",
+        ));
+    }
+    Ok(true)
+}
 pub struct Store {
     pub state: State,
     path: PathBuf,
@@ -53,21 +72,8 @@ impl Store {
     fn load(config: &Path, preview: bool) -> Io<Option<Self>> {
         let config = fs::canonicalize(config)?;
         let root = config.parent().unwrap().join(".mailops");
-        if preview {
-            if !root.try_exists()? {
-                return Ok(None);
-            }
-        } else {
-            match fs::DirBuilder::new().mode(0o700).create(&root) {
-                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-                _ => {}
-            }
-        }
-        let meta = root.symlink_metadata()?;
-        if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
-            return Err(io::Error::other(
-                "expected private .mailops directory (0700)",
-            ));
+        if !private_dir(&root, preview)? {
+            return Ok(None);
         }
         let lock = File::open(&root)?;
         lock.try_lock()

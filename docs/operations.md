@@ -155,7 +155,7 @@ The private .mailops directory beside the config holds a JSON file per filename 
 
 ## Exit codes
 
-0 means success, including a plan that reports changes or conflicts. 1 means local I/O, approval or recovery error. 2 means CLI usage, invalid configuration, stale or blocked plan. 3 means provider or DNS error. 4 means detected drift for drift, dns check or dns diff. Doctor also uses 3 for inconclusive checks and 5 for health failures or warnings under --strict. Status and plan expose drift as a JSON boolean. Clap usage diagnostics go to stderr.
+0 means success, including a plan that reports changes or conflicts. 1 means local I/O, approval or recovery error. 2 means CLI usage, invalid configuration, stale or blocked plan. 3 means provider or DNS error. 4 means detected drift for drift, dns check or dns diff. Doctor uses 3 for inconclusive checks or pending webhook delivery, 4 for DNS changes under --history when otherwise successful, and 5 for health failures or warnings under --strict. Status and plan expose drift as a JSON boolean. Clap usage diagnostics go to stderr.
 
 ## DNS
 

@@ -736,7 +736,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "mailops"
-version = "20261223.0.0"
+version = "20261223.0.1"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -747,6 +747,8 @@ dependencies = [
  "mailops-provider",
  "mailrs-spf",
  "rcgen",
+ "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
@@ -761,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "mailops-core"
-version = "20261223.0.0"
+version = "20261223.0.1"
 dependencies = [
  "serde",
  "tokio",
@@ -770,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "mailops-provider"
-version = "20261223.0.0"
+version = "20261223.0.1"
 dependencies = [
  "csv",
  "httpdate",

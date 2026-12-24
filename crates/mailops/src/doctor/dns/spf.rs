@@ -1,6 +1,12 @@
 //! Follow a possible non-matching path, never fabricate a sender IP.
 //! Include consumes the child's lookup budget but only matches a child Pass.
 use super::*;
+pub(super) fn is_record(v: &str) -> bool {
+    v.split_ascii_whitespace()
+        .next()
+        .is_some_and(|t| t.eq_ignore_ascii_case("v=spf1"))
+}
+
 use mailrs_spf::{Mechanism as M, Qualifier as Q, Record};
 
 #[derive(Default)]
@@ -114,11 +120,7 @@ async fn walk(w: &mut Walk, r: &impl Resolver, d: &str, required: bool) -> Query
         return Err(bad("Recursive SPF include or redirect"));
     }
     let txt = r.lookup(d, "TXT").await?;
-    let mut records = txt.iter().filter(|v| {
-        v.split_ascii_whitespace()
-            .next()
-            .is_some_and(|t| t.eq_ignore_ascii_case("v=spf1"))
-    });
+    let mut records = txt.iter().filter(|v| is_record(v));
     let Some(text) = records.next() else {
         return Err(absent(
             required,
