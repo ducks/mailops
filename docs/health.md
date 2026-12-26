@@ -226,3 +226,28 @@ mailops doctor --check dns --strict --json > "$RUNNER_TEMP/health-report.json"
 ```
 
 Keep offline `validate` on pull requests. The private starter pins the earlier published CLI for validation. Upgrade the pin to a release containing these diagnostics before adding a scheduled health job.
+
+## Transactional domains and sender checks
+
+Use `mailops doctor --list-checks --check sender` for the group. Sender inventories are read once per matching account. Declare domains or addresses in [[senders.ACCOUNT]] to include them in DNS-only and offline scopes. Online sender checks also discover remote subjects. Account labels and regions separate multiple observations of the same domain. Use --provider for one account and --domain for its domain and explicit addresses. Doctor hides address local parts by default. --details reveals them.
+
+| Check | Evidence |
+| --- | --- |
+| sender.verification | SES verification and sending indicators or explicit Postmark confirmation. A Postmark domain lacks a general verification state. |
+| sender.dkim | Provider signing status, reported weakness, key size, active and pending selectors. Historical verification warns even if current DNS passes. |
+| sender.return_path | Custom MAIL FROM or Return-Path, verification and fallback. Defaults skip unless contradicted by an assertion. |
+| sender.return_path_dns | Exact SES feedback MX or Postmark CNAME for a custom return path. Enable with this exact ID or an explicit health policy dns = true. |
+
+Combine provider inventory and DNS explicitly for a live comparison.
+
+```sh
+mailops doctor --check sender.dkim,dns.dkim --domain alerts.example.org
+mailops doctor --check sender.return_path,sender.return_path_dns
+mailops doctor --check sender.verification --history --notify
+```
+
+DNS-only runs require no provider credentials and use configured health selectors. With sender discovery, dns.dkim also uses active public selectors and follows bounded CNAME answers. Pending selectors stay separate. An outbound-only domain skips ordinary MX unless expected_mx was declared. A custom return path is checked at its own DNS owner. Optional mail service checks still need a specific account. Never infer message authentication or delivery from these observations.
+
+Missing declared senders, failed verification, disabled signing and confirmed assertion violations fail. Pending or unconfirmed state warns. Inconclusive data or transient API failures produce unknown. A provider access error exits 3 without marking identities missing. A complete SES read can exceed the default timeout. See docs/ses.md.
+
+History and notifications use the existing opt-in flags and scheduler examples above. Sender events include provider, region and an opaque subject_id digest when applicable. sender_changed indicates a provider observation changed even if severity stayed the same. An inconclusive run retains the previous fingerprint. Neither raw provider data nor addresses are copied to the receiver. Digests of predictable addresses can be guessed. Protect reports, history and webhook destinations. See docs/transactional.md for the full workflow.

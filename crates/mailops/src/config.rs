@@ -70,6 +70,30 @@ impl Files {
         self.document.resolve(&self.parts)
     }
 
+    pub fn merge_senders(mut self, incoming: Config) -> std::result::Result<(), (u8, String)> {
+        let root = &mut self.document.root;
+        root.providers.extend(incoming.providers);
+        for (account, senders) in incoming.senders {
+            let old = root.senders.entry(account).or_default();
+            let mut index: std::collections::BTreeMap<_, _> =
+                old.drain(..).map(|s| (s.subject.clone(), s)).collect();
+            for item in senders {
+                index.insert(item.subject.clone(), item);
+            }
+            old.extend(index.into_values());
+        }
+        let desired = self.resolved().map_err(invalid)?;
+        desired.validate(resolve).map_err(invalid)?;
+        let body = self.document.render().map_err(invalid)?;
+        let checked = Self::read(self.root.clone(), body.clone()).map_err(invalid)?;
+        if checked.resolved().map_err(invalid)? != desired
+            || checked.document.health != self.document.health
+            || fs::read_to_string(&self.root).map_err(local)? != self.original
+        {
+            return Err(local("configuration changed during import"));
+        }
+        save(&self.root, body.as_bytes(), true).map_err(local)
+    }
     pub fn format(&self, check: bool) -> Outcome {
         let mut files = vec![(self.root.clone(), self.document.render().map_err(invalid)?)];
         for (part, name) in self.parts.iter().zip(&self.document.paths) {

@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 pub const CAPS: Capabilities = Capabilities {
     verification: Unsupported,
     read_only_identities: None,
+    senders: None,
     alias_activity: Unsupported,
     alias_create: Unsupported,
     disabled_create: Unsupported,

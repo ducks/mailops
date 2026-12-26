@@ -8,6 +8,7 @@ mod demo;
 mod dns;
 mod doctor;
 mod ownership;
+mod senders;
 mod storage;
 use clap::{Parser, Subcommand};
 use mailops_core::provider::{Map, Provider, Result, Snapshot};
@@ -64,17 +65,11 @@ enum Command {
         check: bool,
     },
     /// Discover resources without managing them.
-    Import {
-        #[arg(long)]
-        provider: String,
-        #[arg(long)]
-        base_url: Option<String>,
-        #[arg(long)]
-        api_key_env: Option<String>,
-        #[arg(long)]
-        domain: Vec<String>,
-        #[arg(long)]
-        alias: Vec<String>,
+    Import(senders::Import),
+    /// Inspect outbound domain and email identities.
+    Senders {
+        #[command(subcommand)]
+        command: senders::Senders,
     },
     /// Track a resource by ID, or preview an alias selection.
     #[command(alias = "adopt")]
@@ -150,15 +145,16 @@ async fn inspect(
 ) -> Result<Map<Snapshot>> {
     let mut out = Map::new();
     for (name, a) in &c.providers {
-        let provider = client(a)?;
+        let context = |e: String| format!("{name}: {e}");
+        let provider = client(a).map_err(context)?;
         let ids = managed
             .iter()
             .filter(|(key, owner)| key.contains('@') && &owner.account == name)
             .map(|(key, owner)| (key.clone(), owner.id.clone()))
             .collect();
         let snapshot = match mode {
-            Inspection::Full => provider.observe().await?,
-            Inspection::Drift => provider.discover(&ids).await?,
+            Inspection::Full => provider.observe().await.map_err(context)?,
+            Inspection::Drift => provider.discover(&ids).await.map_err(context)?,
             // Previously saved plans bind all provider IDs. Re-read those IDs
             // in full. Only local state supplies IDs for targeted requests.
             Inspection::Review(Some(plan))
@@ -167,7 +163,7 @@ async fn inspect(
                     .get(name)
                     .is_some_and(|s| s.aliases.values().all(|a| !a.id.is_empty())) =>
             {
-                provider.observe().await?
+                provider.observe().await.map_err(context)?
             }
             Inspection::Review(_) => {
                 let declared = c
@@ -176,7 +172,7 @@ async fn inspect(
                     .filter(|d| &d.provider == name)
                     .map(|d| d.aliases.len())
                     .sum();
-                provider.review(&ids, declared).await?
+                provider.review(&ids, declared).await.map_err(context)?
             }
         };
         out.insert(name.clone(), snapshot);
@@ -197,49 +193,9 @@ async fn run(cli: &Cli) -> Outcome {
     if let Command::Doctor(options) = &cli.command {
         return doctor::run(&cli.config, options).await;
     }
-    if let Command::Import {
-        provider,
-        base_url,
-        api_key_env,
-        alias,
-        domain,
-    } = &cli.command
-    {
-        if cli.config.try_exists().map_err(local)? {
-            return Err(local("configuration already exists"));
-        }
-        let (env, warning) = defaults(provider).map_err(invalid)?;
-        let a = Account {
-            kind: provider.clone(),
-            api_key_env: api_key_env.clone().unwrap_or_else(|| env.into()),
-            base_url: base_url.clone(),
-        };
-        let empty = Config {
-            identities: Map::new(),
-            version: 1,
-            providers: Map::from([(provider.clone(), a.clone())]),
-            mailboxes: Map::new(),
-            domains: Map::new(),
-        };
-        empty.validate(resolve).map_err(invalid)?;
-        let caps = resolve(&a).map_err(invalid)?;
-        let s = client(&a)
-            .map_err(remote)?
-            .discover(&Map::new())
-            .await
-            .map_err(remote)?;
-        let (c, mut warnings) =
-            mailops_core::import(provider, a, caps, &s, domain, alias).map_err(invalid)?;
-        if !warning.is_empty() {
-            warnings.push(warning.into())
-        }
-        c.validate(resolve).map_err(invalid)?;
-        save(&cli.config, c.render().map_err(invalid)?.as_bytes(), false).map_err(local)?;
-        return Ok(
-            json!({"imported_identities":c.identities.values().map(Vec::len).sum::<usize>(),"imported_aliases":c.domains.values().map(|d|d.aliases.len()).sum::<usize>(),"warnings":warnings,"managed":0}),
-        );
-    }
     match &cli.command {
+        Command::Import(options) => return options.run(&cli.config).await,
+        Command::Senders { command } => return command.run(&cli.config).await,
         Command::Demo => return demo::run().await.map_err(local),
         Command::Dns { command } => return dns::run(command),
         Command::Providers => return Ok(json!(providers())),
@@ -509,6 +465,8 @@ async fn main() -> ExitCode {
                 doctor::print(&v)
             } else if matches!(cli.command, Command::Demo) {
                 demo::print(&v)
+            } else if let Command::Senders { command } = &cli.command {
+                command.print(&v)
             } else if let Command::Audit { details, .. } = cli.command {
                 audit::print(&v, details)
             } else {

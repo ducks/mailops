@@ -39,6 +39,8 @@ impl Writer for Memory {
 
 pub async fn run() -> Result<Value> {
     let account = Account {
+        region: None,
+        profile: None,
         kind: "simplelogin".into(),
         api_key_env: "DEMO_UNUSED".into(),
         base_url: None,

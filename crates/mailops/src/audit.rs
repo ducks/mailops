@@ -17,6 +17,39 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
         let mut add =
             |kind: &str, key: &str| findings.entry(kind.into()).or_default().push(key.into());
         use mailops_core::provider::{Identity, MaskState, Verification};
+        let declared = config.senders.get(name).into_iter().flatten();
+        let by_key: std::collections::BTreeMap<_, _> =
+            inventory.senders.iter().map(|s| (&s.subject, s)).collect();
+        for item in declared {
+            match by_key.get(&item.subject) {
+                None => add("missing_declared_senders", item.subject.name()),
+                Some(actual) if !item.differences(actual).is_empty() => {
+                    add("sender_drift", item.subject.name())
+                }
+                _ => {}
+            }
+        }
+        for item in &inventory.senders {
+            use mailops_core::sender::{ReturnPath, Verification::*};
+            if !matches!(item.verification, Verified | Unsupported)
+                || item.verified_for_sending == Some(false)
+                || item.sending_enabled == Some(false)
+            {
+                add("sender_verification_attention", item.subject.name())
+            }
+            if item.subject.is_domain()
+                && item.dkim.as_ref().is_none_or(|d| {
+                    d.signing_enabled == Some(false)
+                        || d.weak == Some(true)
+                        || !matches!(d.status, Verified | PreviouslyVerified)
+                })
+            {
+                add("sender_dkim_attention", item.subject.name())
+            }
+            if matches!(item.return_path,ReturnPath::Custom{status,..} if status!=Verified) {
+                add("sender_return_path_attention", item.subject.name())
+            }
+        }
         for item in &inventory.identities {
             match item {
                 Identity::MaskedEmail {
@@ -144,7 +177,7 @@ pub async fn run(config: &Config, days: Option<u32>) -> Outcome {
             }
         };
         let counts: Map<_> = findings.iter().map(|(k, v)| (k.clone(), v.len())).collect();
-        accounts.insert(name.clone(),json!({"inventory":{"identities":inventory.identities.len(),"aliases":inventory.aliases.len(),"mailboxes":inventory.mailboxes.len(),"domains":inventory.domains.len()},"activity":activity,"activity_days":days,"counts":counts,"findings":findings}));
+        accounts.insert(name.clone(),json!({"inventory":{"senders":inventory.senders.len(),"identities":inventory.identities.len(),"aliases":inventory.aliases.len(),"mailboxes":inventory.mailboxes.len(),"domains":inventory.domains.len()},"activity":activity,"activity_days":days,"counts":counts,"findings":findings}));
     }
     Ok(json!({"accounts":accounts}))
 }
@@ -156,6 +189,9 @@ pub fn print(report: &Value, details: bool) {
             "{name}  {} aliases, {} domains, {} mailboxes, {} identities",
             i["aliases"], i["domains"], i["mailboxes"], i["identities"]
         );
+        if i["senders"] != 0 {
+            println!("  {} senders", i["senders"])
+        }
         match r["activity"].as_str() {
             Some("unsupported") => println!("  Activity unavailable"),
             Some("retained_events_only") => println!(

@@ -1,0 +1,85 @@
+version = 1
+
+[providers.work]
+type = "google-workspace"
+api_key_env = "GOOGLE_WORKSPACE_ACCESS_TOKEN"
+
+[providers.corporate]
+type = "microsoft365"
+api_key_env = "MICROSOFT365_ACCESS_TOKEN"
+
+[providers.alerts]
+type = "ses"
+region = "us-west-2"
+profile = "notifications-production"
+
+[providers.auth]
+type = "ses"
+region = "us-east-1"
+
+[providers.receipts]
+type = "postmark"
+api_key_env = "POSTMARK_ACCOUNT_TOKEN"
+
+[[identities.work]]
+kind = "directory_user"
+address = "admin@example.org"
+active = true
+
+[[identities.corporate]]
+kind = "directory_user"
+address = "ops@corporate.example.org"
+active = true
+
+[[senders.alerts]]
+kind = "domain"
+domain = "alerts.example.org"
+verification = "verified"
+dkim_signing = true
+dkim_status = "verified"
+return_path = "bounce.alerts.example.org"
+return_path_status = "verified"
+mx_failure = "reject"
+
+[[senders.alerts]]
+kind = "email"
+address = "ops@alerts.example.org"
+verification = "verified"
+
+[[senders.auth]]
+kind = "domain"
+domain = "auth.example.org"
+dkim_signing = true
+custom_return_path = false
+
+[[senders.receipts]]
+kind = "domain"
+domain = "receipts.example.org"
+dkim_status = "previously_verified"
+dkim_weak = false
+return_path = "bounce.receipts.example.org"
+return_path_status = "verified"
+
+[[senders.receipts]]
+kind = "email"
+address = "billing@receipts.example.org"
+verification = "verified"
+
+[health]
+timeout_seconds = 120
+
+[health.domains."example.org"]
+account = "work"
+
+[health.domains."corporate.example.org"]
+account = "corporate"
+
+[health.domains."alerts.example.org".policy]
+dns = true
+require_dkim = true
+
+[health.domains."auth.example.org".policy]
+require_dmarc = true
+
+[health.domains."receipts.example.org".policy]
+require_spf = true

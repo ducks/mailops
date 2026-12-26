@@ -52,3 +52,9 @@ Run `make doctor` to inspect the synthetic config offline. The check catalog, po
 Use `cargo test --locked --offline -p mailops-core` for planning changes. Add CLI and HTTP regression cases to crates/mailops/tests/workflow.rs for provider behavior. Exercise both success and failure, check the requests actually sent and verify the next plan. Use fictitious addresses under reserved example domains.
 
 Run `make fmt` after editing Rust, then `make check` for formatting, Clippy, tests and the demo. Run `make package-check` and `nix flake check` for packaging changes. See docs/publishing.md for the release process. Review `git diff --cached --check` and staged paths before committing. Keep README.md and docs/operations.md aligned with CLI behavior. See docs/development.md for release preparation and provider extension guidance.
+
+## Transactional inspection
+
+Start with `make transactional-demo`. The workflow test in crates/mailops/tests/providers/transactional.rs exercises import, comparison and recovery through the actual CLI. Keep the fixture-transport feature confined to the CLI dev-dependency. It accepts only numeric loopback ports and synthetic credentials. Never redirect a real account for testing. The normal CLI accepts no custom SES or Postmark endpoint.
+
+Sender subjects, differences and imported assertions live in mailops-core/src/sender.rs under crates/. SES and Postmark wire formats stay in mailops-provider/src/ses.rs and postmark.rs. The shared transactional transport retries only explicitly allowlisted reads. Review docs/ses.md before changing request pacing. Doctor consumes the normalized evidence and keys history by provider, region, account, domain, subject digest and check. Keep raw addresses and evidence out of webhooks.

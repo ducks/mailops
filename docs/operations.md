@@ -4,7 +4,7 @@
 
 Start with examples/inspect.toml. A single UTF-8 TOML file or a root file with explicit domain includes defines desired state. Use version = 1. Unknown fields, unresolved or repeated destinations, duplicate addresses and cross-account references fail validation. Use lowercase ASCII domain names, punycode for international domains, and lowercase unquoted email local parts. Quote TOML keys containing dots. Mailbox comparisons are case-insensitive. Account and mailbox labels use ASCII letters, digits, underscores and hyphens.
 
-- Each providers.NAME needs a supported type and api_key_env naming a variable. See docs/addyio.md, docs/cloudflare.md and docs/stalwart.md for endpoint formats and limitations. For SimpleLogin, type = "simplelogin" and optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
+- Each providers.NAME needs a supported type. Token providers use api_key_env naming a variable. Postmark defaults to POSTMARK_ACCOUNT_TOKEN. SES requires region, accepts profile and rejects token and endpoint settings. See docs/addyio.md, docs/cloudflare.md and docs/stalwart.md for endpoint formats and limitations. For SimpleLogin, type = "simplelogin" and optional base_url defaults to https://app.simplelogin.io and excludes /api. HTTPS is required except for 127.0.0.1 test servers. Name multiple accounts independently and give each its own credential. Running multiple declarations for the same remote account can invalidate plans.
 - Each mailboxes.NAME has provider and address. These are references to existing mailboxes. Verify them in the dashboard first. New routing to unverified destinations is blocked.
 - Each domains."example.org" has provider, optional catch_all and optional default_mailbox. Omission preserves the corresponding remote value. The default represents the full single destination for the domain. Changing it can replace multiple destinations. Review all before and after routes. Public alias domains can group existing aliases without domain settings.
 - Each nested aliases.NAME requires enabled and a nonempty mailboxes array. description maps to the note. Omission leaves an existing note untouched. An empty string clears it. Import normalizes null notes to empty strings. Routes are treated as sets.
@@ -52,6 +52,15 @@ Review the diff and generate a fresh plan after editing. Only an approved apply 
 ## Directory and settings assertions
 
 See docs/identities.md for Fastmail, Workspace, Gmail, Microsoft 365 and Proton SCIM. Use `mailops identities list` to inspect settings separately from routing aliases. Run `mailops audit` for counts, `mailops audit --details` to include addresses or `mailops audit --json` for structured reports. Audit covers the provider-visible inventory and some missing declarations. Drift checks all declared settings. OAuth and external credential setup is in docs/auth.md.
+
+## Transactional sender assertions
+
+Use [[senders.ACCOUNT]] for outbound domain and email identities. See docs/transactional.md for every supported assertion, comparison semantics, credential setup and the distinction between omitted and explicitly absent fields. Domain names may overlap across accounts and with incoming routes. They do not grant management rights. A read-only conflict blocks all actions in a reviewed plan.
+
+- `mailops senders list [--provider ACCOUNT] [--domain DOMAIN] [--json]` reads only sender-capable accounts. Inventory includes email addresses. Protect the output.
+- `mailops senders show SUBJECT [--provider ACCOUNT]` shows provider evidence, active selectors and custom return path details.
+- `mailops import --provider ses --account west --region us-west-2 [--profile NAME]` creates a new root. Use `--merge` to refresh or add sender accounts in an existing root. Repeat --domain and --address for a union of filters. The root is reformatted. Review the diff.
+- `mailops audit` includes sender counts and findings. Human output hides subjects unless --details is given. Plan and drift compare only declared expectations. An incomplete read aborts the whole operation.
 
 ## Multiple providers
 

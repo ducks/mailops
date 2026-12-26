@@ -15,6 +15,8 @@ pub enum Support {
 }
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Capabilities {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub senders: Option<crate::sender::SenderCapabilities>,
     pub verification: Support,
     pub read_only_identities: Option<IdentityScope>,
     pub alias_activity: Support,
@@ -32,6 +34,8 @@ pub struct Capabilities {
 }
 #[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub senders: Vec<crate::sender::Sender>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub identities: Vec<Identity>,
     pub aliases: Map<Alias>,
