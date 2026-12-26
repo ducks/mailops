@@ -25,3 +25,9 @@ The three packages use the same DateVer YYYYMMDD.0.PATCH release. See docs/publi
 Potential clients include Rust with HTMX and an MCP server. Future policies include disposable aliases, reverse aliases, expiry and declarative rules. Other candidates include DNS adapters, scheduled drift checks, encrypted state, multiple users and a native Rust forwarding service. A NixOS module could render the same versioned resources and reference runtime credentials outside the Nix store.
 
 Postfix and custom forwarding adapters need independent capability reviews. A migration should stage the destination, independently verify mailboxes and routing, review differences, require separate DNS cutover approval and retain a rollback path. No universal migration is assumed.
+
+## Transactional dependencies
+
+The provider crate uses the official aws-sigv4, aws-credential-types, aws-runtime shared profile parser and aws-types environment abstractions. The two SES calls use the existing Reqwest and Rustls stack. We evaluated aws-sdk-sesv2 and aws-config. The default feature sets add another HTTPS client, SigV4a and credential integrations including STS and SSO. The narrower stack keeps endpoint choice and pacing explicit and limits credential discovery to local sources. Track the runtime profile parser API when upgrading AWS dependencies.
+
+The locked AWS components require Rust 1.94.1 or newer. The lockfile grew from 212 to 243 packages. On the development Linux x86-64 host with Rust 1.100.1 the optimized executable grew from about 11.6 MB to 13.5 MB. The first optimized rebuild reused earlier dependencies and took about 46 seconds, so it is not a cold build comparison. No new service, native TLS library or AWS CLI is needed. Use existing CI for native Linux and macOS verification.

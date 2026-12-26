@@ -114,7 +114,7 @@ fn answers(body: &str, name: &str, kind: &str, exchange: bool) -> Query<Vec<Stri
         let mut values = vec![];
         let mut alias = None;
         for row in records.iter().filter(|r| r[0].eq_ignore_ascii_case(&owner)) {
-            if row[3] == "CNAME" {
+            if row[3] == "CNAME" && kind != "CNAME" {
                 alias = Some(row[4]);
             }
             if row[3] == kind {

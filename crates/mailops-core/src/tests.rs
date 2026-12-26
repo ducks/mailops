@@ -12,6 +12,7 @@ fn caps(_: &Account) -> Result<Capabilities> {
     Ok(Capabilities {
         verification: ReadOnly,
         read_only_identities: None,
+        senders: None,
         alias_activity: Support::Unsupported,
         alias_create: Native,
         disabled_create: Unsupported,

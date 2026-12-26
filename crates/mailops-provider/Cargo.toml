@@ -20,3 +20,15 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["time", "process"] }
 tracing = "0.1"
+aws-credential-types = "1.4"
+aws-sigv4 = "1.7"
+aws-runtime = "1.12"
+aws-types = "1.8"
+percent-encoding = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
+
+[features]
+# Activated only by the CLI dev-dependency. No credentials can be routed through it.
+fixture-transport = []

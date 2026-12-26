@@ -86,7 +86,15 @@ impl Health {
                 || match (config.domains.get(name), s.account.as_ref()) {
                     (Some(z), Some(a)) => z.provider != *a,
                     (None, Some(a)) => !config.providers.contains_key(a),
-                    (None, None) => true,
+                    (None, None) => {
+                        !config
+                            .senders
+                            .values()
+                            .flatten()
+                            .any(|s| s.subject.domain() == name)
+                            || s.imap.is_some()
+                            || s.smtp.is_some()
+                    }
                     _ => false,
                 }
             {
@@ -161,6 +169,10 @@ macro_rules! catalog {
     }
 }
 catalog! {
+    SENDER_VERIFY,"sender.verification","sender","Sender verification","Inspect explicit domain and sender verification","Review the sender identity and sending authorization at the provider.";
+    SENDER_DKIM,"sender.dkim","sender","Sender DKIM","Inspect provider signing and key evidence","Review the active signing configuration and check DNS separately.";
+    SENDER_PATH,"sender.return_path","sender","Return path","Inspect provider bounce domain and verification","Review custom return path and fallback settings at the provider.";
+    PATH_DNS,"sender.return_path_dns","sender","Return path DNS","Compare expected return path MX or CNAME","Check the custom bounce domain record at the DNS host.";
     EXPIRY,"auth.expiry","auth","Credential expiry","Check known API token expiry metadata","Rotate the provider credential and refresh expiry metadata.";
     API,"auth.api","auth","Provider API","Read inventory once per account","Check the endpoint, credentials and read permissions.";
     VERIFIED,"routing.verified","routing","Domain verification","Provider verification status","Check domain verification in the dashboard.";
@@ -186,6 +198,16 @@ pub struct Finding {
     pub status: Status,
     pub evidence: String,
     pub duration_ms: u128,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(skip)]
+    pub fingerprint: Option<String>,
+    #[serde(skip)]
+    pub inventory_unavailable: bool,
 }
 
 impl Check {
@@ -203,6 +225,11 @@ impl Check {
             domain: domain.map(str::to_owned),
             status,
             evidence: evidence.into(),
+            subject_id: None,
+            provider: None,
+            region: None,
+            fingerprint: None,
+            inventory_unavailable: false,
             duration_ms: start.elapsed().as_millis(),
         }
     }

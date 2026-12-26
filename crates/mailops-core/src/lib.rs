@@ -2,6 +2,7 @@
 pub mod document;
 pub mod health;
 pub mod provider;
+pub mod sender;
 use crate::provider::{Capabilities, Map, Result, Support};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -9,6 +10,8 @@ use std::collections::BTreeSet;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub senders: Map<Vec<sender::Assertion>>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub identities: Map<Vec<crate::provider::Identity>>,
     pub version: u32,
@@ -23,6 +26,11 @@ pub struct Config {
 pub struct Account {
     #[serde(rename = "type")]
     pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub api_key_env: String,
     pub base_url: Option<String>,
 }
@@ -100,14 +108,27 @@ impl Config {
         let mut caps = Map::new();
         for (name, a) in &self.providers {
             let env = &a.api_key_env;
+            let cap = resolve(a)?;
             if !label(name)
-                || !label(env)
-                || env.contains('-')
-                || env.as_bytes()[0].is_ascii_digit()
+                || !(env.is_empty() && cap.senders.is_some())
+                    && (!label(env) || env.contains('-') || env.as_bytes()[0].is_ascii_digit())
             {
                 return Err("invalid account or environment variable name".into());
             }
-            caps.insert(name.clone(), resolve(a)?);
+            caps.insert(name.clone(), cap);
+        }
+        for (name, items) in &self.senders {
+            let cap = caps
+                .get(name)
+                .and_then(|c| c.senders)
+                .ok_or("unsupported sender provider or unknown account")?;
+            let mut seen = BTreeSet::new();
+            for item in items {
+                item.validate(cap)?;
+                if !seen.insert(&item.subject) {
+                    return Err("duplicate sender assertion".into());
+                }
+            }
         }
         for (name, items) in &self.identities {
             let scope = caps

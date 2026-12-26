@@ -11,10 +11,44 @@ mod fastmail;
 mod gmail;
 pub mod http;
 mod microsoft365;
+mod postmark;
 mod proton;
+mod ses;
 mod simplelogin;
 mod stalwart;
+mod transactional;
 mod workspace;
+
+// Only token providers resolve a secret during construction. AWS credentials
+// are resolved by the regional session when observation actually starts.
+macro_rules! validate_account {
+    (ses, $a:expr) => {
+        ses::validate($a).map(|_| ())
+    };
+    ($module:ident, $a:expr) => {{
+        if $a.region.is_some() || $a.profile.is_some() {
+            return Err("region and profile require SES".into());
+        }
+        $module::endpoint($a.base_url.as_deref()).map(|_| ())
+    }};
+}
+macro_rules! construct {
+    (ses, $ty:ident, $a:expr, $token:expr) => {
+        ses::$ty::from_account($a)
+    };
+    ($module:ident, $ty:ident, $a:expr, $token:expr) => {
+        $module::$ty::new($a.base_url.as_deref(), &$token?)
+    };
+}
+
+fn prepared(a: &Account) -> Result<Account> {
+    resolve(a)?;
+    let mut settings = a.clone();
+    if settings.api_key_env.is_empty() {
+        settings.api_key_env = defaults(&a.kind)?.0.into();
+    }
+    Ok(settings)
+}
 
 macro_rules! backends {
     ($($name:literal, $module:ident => $ty:ident, $key:literal, $warning:literal;)+) => {
@@ -32,23 +66,23 @@ macro_rules! backends {
         pub fn resolve(a: &Account) -> Result<Capabilities> {
             match a.kind.as_str() {
                 $($name => {
-                    $module::endpoint(a.base_url.as_deref())?;
+                    validate_account!($module, a)?;
                     Ok($module::CAPS)
                 },)+
                 _ => Err("unsupported provider type".into()),
             }
         }
         pub fn client(a: &Account) -> Result<Backend> {
-            resolve(a)?;
-            build(a,auth::token(a)?)
-        }
-        pub async fn diagnostic_client(a:&Account)->Result<Backend>{
-            resolve(a)?;
-            build(a,credential(a).await?)
-        }
-        fn build(a:&Account,key:String)->Result<Backend>{
+            let a = &prepared(a)?;
             match a.kind.as_str() {
-                $($name => $module::$ty::new(a.base_url.as_deref(), &key).map(Backend::$ty),)+
+                $($name => construct!($module, $ty, a, auth::token(a)).map(Backend::$ty),)+
+                _ => Err("unsupported provider type".into()),
+            }
+        }
+        pub async fn diagnostic_client(a: &Account) -> Result<Backend> {
+            let a = &prepared(a)?;
+            match a.kind.as_str() {
+                $($name => construct!($module, $ty, a, credential(a).await).map(Backend::$ty),)+
                 _ => Err("unsupported provider type".into()),
             }
         }
@@ -86,6 +120,8 @@ macro_rules! backends {
     }
 }
 backends! {
+    "ses", ses => Ses, "", "Regional sender assertions only. Verification does not establish production access.";
+    "postmark", postmark => Postmark, "POSTMARK_ACCOUNT_TOKEN", "Account-level inspection only. DKIM verification is historical and does not prove current DNS.";
     "proton", proton => Proton, "PROTON_SCIM_TOKEN", "Organization SCIM users only. Active means provisioned. No native mailbox, personal address or forwarding inventory. Use SimpleLogin for linked hide-my-email aliases.";
     "microsoft365", microsoft365 => Microsoft365, "MICROSOFT365_ACCESS_TOKEN", "Read-only Microsoft Graph SMTP assignments. Excludes users without SMTP addresses, groups, forwarding rules and non-SMTP proxies. Assigned addresses do not prove delivery.";
     "gmail", gmail => Gmail, "GMAIL_ACCESS_TOKEN", "Read-only sending identities, forwarding destinations, automatic forwarding and filter targets. Filter conditions and incoming aliases are excluded.";
@@ -100,6 +136,7 @@ backends! {
 const INSPECTION: Capabilities = Capabilities {
     verification: Support::Unsupported,
     read_only_identities: None,
+    senders: None,
     alias_activity: Support::Unsupported,
     alias_create: Support::Unsupported,
     disabled_create: Support::Unsupported,

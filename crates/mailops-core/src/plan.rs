@@ -115,6 +115,27 @@ pub fn plan(
         conflicts: vec![],
         unmanaged: vec![],
     };
+    for (account, items) in &c.senders {
+        let remote = &observed
+            .get(account)
+            .ok_or("missing sender inventory")?
+            .senders;
+        let actual: std::collections::BTreeMap<_, _> =
+            remote.iter().map(|s| (&s.subject, s)).collect();
+        if actual.len() != remote.len() {
+            return Err("duplicate sender inventory".into());
+        }
+        for item in items {
+            let key = format!("{account} / {} (read-only sender)", item.subject.name());
+            if let Some(sender) = actual.get(&item.subject) {
+                for difference in item.differences(sender) {
+                    p.conflict(&key, &difference.message)
+                }
+            } else {
+                p.conflict(&key, "missing sender")
+            }
+        }
+    }
     for (account, items) in &c.identities {
         let actual: std::collections::BTreeMap<_, _> = observed
             .get(account)

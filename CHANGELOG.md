@@ -4,6 +4,9 @@ Release dates use UTC. Each version covers `mailops`, `mailops-core` and `mailop
 
 ## Unreleased
 
+- Inspect and import outbound domain and email senders with experimental Amazon SES v2 and Postmark adapters. Compare account-scoped assertions in plan, drift and audit. A read-only conflict blocks mixed-provider apply.
+- Add sender verification, signing and custom bounce-domain checks to Doctor, including provider and DNS evidence, history and opt-in HTTPS notifications. Try make transactional-demo offline.
+
 ## 20261223.0.1 — 2026-12-24
 
 - Add optional doctor --history for DNS changes and health transitions. Use --notify for HTTPS alerts on new issues and recoveries, with pending delivery retried on the next scheduled run.

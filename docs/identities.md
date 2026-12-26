@@ -71,3 +71,7 @@ Use the tenant URL and bearer token from the organization's SSO and SCIM provisi
 
 https://proton.me/support/scim-provisioning-api
 https://proton.me/support/link-simplelogin-account-proton-account
+
+## Outbound sender identities
+
+A directory user, mailbox assignment or Gmail send-as entry remains a hosted identity. Amazon SES and Postmark publish explicit sender domains and addresses separately. Use `mailops senders list` and [[senders.ACCOUNT]] for those assertions. Both collections can describe the same textual address under separate accounts without claiming ownership. See docs/transactional.md.

@@ -34,4 +34,5 @@ webpki-roots = "1"
 x509-parser = "0.18"
 
 [dev-dependencies]
+mailops-provider = { workspace = true, features = ["fixture-transport"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }

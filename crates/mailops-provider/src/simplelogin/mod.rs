@@ -7,6 +7,7 @@ use std::time::Duration;
 pub const CAPS: Capabilities = Capabilities {
     verification: ReadOnly,
     read_only_identities: None,
+    senders: None,
     alias_activity: ReadOnly,
     alias_create: Native,
     disabled_create: Unsupported,

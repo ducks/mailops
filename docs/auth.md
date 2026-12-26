@@ -26,3 +26,9 @@ The helper owns sign-in, refresh and protected storage. MailOps never needs a re
 - https://cloud.google.com/sdk/gcloud/reference/auth/application-default/print-access-token
 - https://developers.google.com/identity/protocols/oauth2/service-account
 - https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively
+
+## Transactional credentials
+
+Postmark uses the account token, never the server token. Supply POSTMARK_ACCOUNT_TOKEN or a custom api_key_env, including through the existing helper interface with provider postmark. Account privileges can exceed MailOps' read operations. See docs/postmark.md.
+
+SES requires an explicit region. It uses AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and optional AWS_SESSION_TOKEN or local shared AWS profiles. An explicit profile takes precedence. Do not configure api_key_env, base_url or a MailOps helper for SES. See docs/ses.md for selection, unsupported role and SSO flows, and minimal IAM. Offline validation, providers and doctor --offline never load AWS credentials.

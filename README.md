@@ -2,7 +2,7 @@
 
 **Email as Code.** GitOps for your inbox.
 
-MailOps compares a versioned TOML file with provider inventory and locally managed IDs. Review changes before applying them. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
+Inspect, audit and manage email infrastructure across providers with version-controlled TOML. Compare inbound routing, hosted accounts and transactional sender identities with provider inventory. Review changes before applying them. MailOps runs no SMTP or IMAP server, spam filter or delivery engine.
 
 MailOps is a Linux CLI with experimental macOS builds. The automated suite uses synthetic accounts and HTTP fixtures. You can inspect a real account without changing delivery.
 
@@ -16,6 +16,8 @@ All adapters have offline fixture tests. Live evidence below describes specific 
 
 | Provider type | Default credential variable | Supported workflow | Setup | Live evidence |
 | --- | --- | --- | --- | --- |
+| ses | AWS environment or named profile, explicit region | Amazon SES v2 domain and email senders, DKIM and MAIL FROM | docs/ses.md | Experimental, fixture only |
+| postmark | `POSTMARK_ACCOUNT_TOKEN` | Account domains, sender signatures, historical DKIM and Return-Path | docs/postmark.md | Experimental, fixture only |
 | simplelogin | `SIMPLELOGIN_API_KEY` | Import, inspect, manage existing aliases, create supported aliases, update domain routing | docs/operations.md | Import, description edit, drift and restoration |
 | addyio | `ADDYIO_API_KEY` | Import explicit routes, edit managed alias descriptions, recipients and active state | docs/addyio.md | Fixture only |
 | cloudflare | `CLOUDFLARE_API_TOKEN` | Inspect, import and check drift for direct Email Routing forwards | docs/cloudflare.md | Fixture only |
@@ -31,6 +33,20 @@ Tried an adapter? Share a **Provider compatibility report** at https://github.co
 Run `mailops providers --json` for the installed capability matrix. See docs/auth.md for OAuth and local credential helpers. Read-only differences block apply.
 
 See CONTRIBUTING.md for the contribution workflow and docs/agents.md for an offline walkthrough and a map of the code.
+
+## Transactional email
+
+The development build can inspect SES and Postmark alongside a hosted workspace. Each sender assertion belongs to one account. A mismatch blocks apply without authorizing any sender changes. Provider verification and current DNS observations are reported separately.
+
+```sh
+mailops senders list --provider ses --region us-west-2
+mailops import --provider postmark
+mailops senders list --json
+mailops drift
+mailops doctor --check sender.dkim,dns.dkim
+```
+
+From the checkout run `make transactional-demo` for an offline walkthrough. See examples/transactional.toml and docs/transactional.md for multiple accounts, import filters, DNS checks and alerts.
 
 ## Install
 

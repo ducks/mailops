@@ -37,6 +37,8 @@ fn run(dir: &TempDir, args: &[&str]) -> Output {
     }
     o
 }
+#[path = "providers/transactional.rs"]
+mod transactional;
 type Reply = (&'static str, u16, String);
 fn snapshot(alias: &str) -> Vec<Reply> {
     vec![
@@ -131,7 +133,7 @@ fn authenticated_server(
             } else {
                 120
             };
-            write!(stream,"HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nRetry-After: {delay}\r\n\r\n{data}",data.len()).unwrap();
+            write!(stream,"HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nRetry-After: {delay}\r\n\r\n{data}",data.len()).unwrap();
         }
         requests
     });

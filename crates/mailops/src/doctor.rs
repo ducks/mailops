@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use tokio::time::timeout;
 mod dns;
 mod history;
+mod sender;
 mod service;
 
 #[derive(clap::Args)]
@@ -13,6 +14,10 @@ pub struct Options {
     /// Filter by account or provider type. Without a config, probe defaults before import.
     #[arg(long)]
     provider: Option<String>,
+    #[arg(long, requires = "provider", conflicts_with = "history")]
+    region: Option<String>,
+    #[arg(long, requires = "region")]
+    profile: Option<String>,
     /// Probe an explicit endpoint before import.
     #[arg(long, requires = "provider")]
     base_url: Option<String>,
@@ -54,12 +59,15 @@ impl Options {
     }
     fn load(&self, path: &std::path::Path) -> std::result::Result<(Config, Health), (u8, String)> {
         if let Some(kind) = &self.provider
-            && (self.base_url.is_some()
+            && (self.region.is_some()
+                || self.base_url.is_some()
                 || self.api_key_env.is_some()
                 || !path.try_exists().map_err(local)?)
         {
             let (key, _) = defaults(kind).map_err(invalid)?;
             let account = Account {
+                region: self.region.clone(),
+                profile: self.profile.clone(),
                 kind: kind.clone(),
                 api_key_env: self.api_key_env.clone().unwrap_or_else(|| key.into()),
                 base_url: self.base_url.clone(),
@@ -69,6 +77,7 @@ impl Options {
                 providers: Map::from([(kind.clone(), account)]),
                 domains: Map::new(),
                 mailboxes: Map::new(),
+                senders: Map::new(),
                 identities: Map::new(),
             };
             return Ok((c, Health::default()));
@@ -87,16 +96,22 @@ async fn inventory(a: &Account, limit: Duration) -> (Status, &'static str, Optio
     };
     match timeout(limit, probe).await {
         Ok(Ok(s)) => (Pass, "inventory readable", Some(s)),
-        Ok(Err(e)) if e == "credential" => {
+        Ok(Err(e))
+            if e == "credential"
+                || e.contains("AWS credentials")
+                || e.contains("AWS session expired")
+                || e.contains("AWS profile") =>
+        {
             (Fail, "check credential source or client settings", None)
         }
         Ok(Err(e))
-            if matches!(
-                e.as_str(),
-                "provider authentication or permission denied"
-                    | "provider HTTP error 401"
-                    | "provider HTTP error 403"
-            ) =>
+            if e.contains("authentication or permission denied")
+                || matches!(
+                    e.as_str(),
+                    "provider authentication or permission denied"
+                        | "provider HTTP error 401"
+                        | "provider HTTP error 403"
+                ) =>
         {
             (Fail, "access denied, check token and permissions", None)
         }
@@ -131,18 +146,27 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
     let (config, health) = opt.load(path)?;
     config.validate(resolve).map_err(invalid)?;
     let limit = Duration::from_secs(opt.timeout.or(health.timeout_seconds).unwrap_or(30));
-    let mut domains: Map<String> = config
+    let mut domains: std::collections::BTreeSet<(String, String)> = config
         .domains
         .iter()
         .map(|(name, z)| (name.clone(), z.provider.clone()))
         .collect();
     for (name, s) in &health.domains {
         if let Some(a) = &s.account {
-            domains.insert(name.clone(), a.clone());
+            domains.insert((name.clone(), a.clone()));
         }
     }
+    for (account, senders) in &config.senders {
+        domains.extend(
+            senders
+                .iter()
+                .map(|s| (s.subject.domain().to_owned(), account.clone())),
+        );
+    }
+    let sender_checks = selected.iter().any(|c| c.category == "sender");
     let mut accounts = Map::new();
     let mut snapshots = Map::new();
+    let mut transactional = std::collections::BTreeSet::new();
     let mut results = vec![];
     let mut api_error = false;
     let routing = selected.iter().any(|c| c.category == "routing");
@@ -166,16 +190,20 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
             .provider
             .as_ref()
             .is_some_and(|p| p != name && p != &a.kind)
-            || opt
-                .domain
-                .as_ref()
-                .is_some_and(|d| domains.get(d) != Some(name))
+            || opt.domain.as_ref().is_some_and(|d| {
+                !domains.contains(&(d.clone(), name.clone()))
+                    && !(sender_checks
+                        && !opt.offline
+                        && resolve(a).is_ok_and(|c| c.senders.is_some())
+                        && !config.senders.contains_key(name))
+            })
         {
             continue;
         }
         let start = Instant::now();
         let caps = resolve(a).map_err(invalid)?;
         let needed = opt.wants(API)
+            || (sender_checks && caps.senders.is_some())
             || (selected
                 .iter()
                 .any(|c| c.category == "routing" && routing::supported(*c, caps))
@@ -189,10 +217,48 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
         } else {
             (Skip, "not requested", None)
         };
-        accounts.insert(
-            name.clone(),
-            json!({"provider":a.kind,"credential_variable":a.api_key_env,"status":reason}),
-        );
+        let key = if a.api_key_env.is_empty() {
+            defaults(&a.kind).map_err(invalid)?.0
+        } else {
+            &a.api_key_env
+        };
+        let mut info = json!({"provider":a.kind,"credential_variable":(!key.is_empty()).then_some(key),"status":reason});
+        if let Some(region) = &a.region {
+            info["region"] = json!(region);
+        }
+        accounts.insert(name.clone(), info);
+        if caps.senders.is_some() {
+            transactional.insert(name);
+            if let Some(s) = &data {
+                domains.extend(
+                    s.senders
+                        .iter()
+                        .map(|v| (v.subject.domain().to_owned(), name.clone())),
+                );
+            }
+            if sender_checks {
+                sender::Inspection {
+                    name,
+                    config: &config,
+                    opt,
+                    snapshot: data.as_ref(),
+                    limit,
+                    health: &health,
+                }
+                .run(&mut results)
+                .await;
+            }
+        } else if !opt.check.is_empty() {
+            for check in selected.iter().filter(|c| c.category == "sender") {
+                results.push(check.finding(
+                    name,
+                    None,
+                    start,
+                    Skip,
+                    "Provider lacks sender inspection",
+                ));
+            }
+        }
         if opt.wants(API) {
             results.push(API.finding(name, None, start, status, reason))
         }
@@ -248,11 +314,41 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
         if !accounts.contains_key(name) || opt.domain.as_ref().is_some_and(|f| f != d) {
             continue;
         }
-        let settings = health.settings(d);
+        let mut settings = health.settings(d);
         let snapshot = snapshots.get(name);
         let caps = resolve(&config.providers[name]).map_err(invalid)?;
+        let outbound = caps.senders.is_some() && !config.domains.contains_key(d);
+        let service_account = health
+            .domains
+            .get(d)
+            .and_then(|h| h.account.as_ref())
+            .or_else(|| config.domains.get(d).map(|z| &z.provider));
+        if caps.senders.is_some() && service_account != Some(name) {
+            settings.imap = None;
+            settings.smtp = None;
+        }
+        let configured = !settings.selectors.is_empty();
+        if let Some(declared) = config.senders.get(name).and_then(|v| {
+            v.iter()
+                .find(|i| i.subject.is_domain() && i.subject.domain() == d)
+        }) && let Some(keys) = &declared.dkim_selectors
+        {
+            settings.selectors.extend(keys.iter().cloned());
+            settings.selectors.sort();
+            settings.selectors.dedup();
+        }
+        if let Some(item) = snapshot.and_then(|s| {
+            s.senders
+                .iter()
+                .find(|i| i.subject.is_domain() && i.subject.name() == d)
+        }) && let Some(keys) = &item.dkim
+        {
+            settings.selectors.extend(keys.selectors.iter().cloned());
+            settings.selectors.sort();
+            settings.selectors.dedup();
+        }
         if routing {
-            if !config.domains.contains_key(d) {
+            if !config.domains.get(d).is_some_and(|z| z.provider == *name) {
                 for c in selected.iter().filter(|c| c.category == "routing") {
                     results.push(c.finding(
                         name,
@@ -295,23 +391,26 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
                     p.require_spf == Some(true)
                         || p.require_dmarc == Some(true)
                         || p.require_dkim == Some(true)
-                        || !settings.selectors.is_empty()
+                        || configured
                         || !settings.expected_mx.is_empty(),
                 );
-            let (status, evidence) = if !enabled || opt.offline {
-                (Skip, "DNS disabled or offline".into())
-            } else {
-                let resolver = dns::Observed::new(&dns::Dig, *check, opt.history);
-                let verdict = timeout(limit, dns::inspect(&resolver, d, *check, &settings))
-                    .await
-                    .unwrap_or((Unknown, "DNS check timed out".into()));
-                if !matches!(verdict.0, Unknown | Skip)
-                    && let Some(hash) = resolver.fingerprint()
-                {
-                    fingerprints.insert(format!("{}:{d}", check.id), hash);
-                }
-                verdict
-            };
+            let (status, evidence) =
+                if outbound && check.id == MX.id && settings.expected_mx.is_empty() {
+                    (Skip, "Outbound-only domain, no inbound MX expected".into())
+                } else if !enabled || opt.offline {
+                    (Skip, "DNS disabled or offline".into())
+                } else {
+                    let resolver = dns::Observed::new(&dns::Dig, *check, opt.history);
+                    let verdict = timeout(limit, dns::inspect(&resolver, d, *check, &settings))
+                        .await
+                        .unwrap_or((Unknown, "DNS check timed out".into()));
+                    if !matches!(verdict.0, Unknown | Skip)
+                        && let Some(hash) = resolver.fingerprint()
+                    {
+                        fingerprints.insert(format!("{name}:{}:{d}", check.id), hash);
+                    }
+                    verdict
+                };
             results.push(check.finding(name, Some(d), start, status, evidence));
         }
         for (service, tls, auth) in [
@@ -338,9 +437,9 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
         }
     }
     for account in accounts.keys() {
-        if !domains.values().any(|a| a == account) {
+        if !domains.iter().any(|(_, a)| a == account) {
             for check in &selected {
-                if !matches!(check.id, "auth.api" | "auth.expiry") {
+                if check.category != "sender" && !matches!(check.id, "auth.api" | "auth.expiry") {
                     results.push(check.finding(
                         account,
                         None,
@@ -350,6 +449,13 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
                     ));
                 }
             }
+        }
+    }
+    for result in &mut results {
+        let a = &config.providers[&result.account];
+        if transactional.contains(&result.account) {
+            result.region = a.region.clone();
+            result.provider = Some(a.kind.clone());
         }
     }
     let count = |s| results.iter().filter(|f| f.status == s).count();
@@ -415,6 +521,8 @@ pub fn print(v: &Value) {
                 e["status"].as_str().unwrap(),
                 if e["dns_changed"] == true {
                     " (DNS records changed)"
+                } else if e["sender_changed"] == true {
+                    " (sender settings changed)"
                 } else {
                     ""
                 }

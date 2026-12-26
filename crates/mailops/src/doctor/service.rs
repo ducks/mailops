@@ -108,6 +108,8 @@ pub(super) async fn inspect(
     let attempt = async {
         let scheme = if imap { "imap" } else { "smtp" };
         let resolve = |env: &Option<String>| Account {
+            region: None,
+            profile: None,
             kind: scheme.into(),
             api_key_env: env.clone().unwrap_or_default(),
             base_url: Some(format!("{scheme}s://{}:{port}", s.host)),

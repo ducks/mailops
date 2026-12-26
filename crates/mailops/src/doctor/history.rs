@@ -25,6 +25,12 @@ struct Key {
     account: String,
     domain: Option<String>,
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    subject_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    region: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Observation {
@@ -40,6 +46,8 @@ struct Event {
     previous: Option<Status>,
     status: Status,
     dns_changed: bool,
+    #[serde(default)]
+    sender_changed: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Run {
@@ -66,26 +74,33 @@ impl History {
                 account: f.account.clone(),
                 domain: f.domain.clone(),
                 id: f.check.id.into(),
+                subject_id: f.subject_id.clone(),
+                provider: f.provider.clone(),
+                region: f.region.clone(),
             };
             let old = before.get(&key);
             let previous = old.map(|o| o.status);
             let last = old.and_then(|o| o.fingerprint.as_ref());
-            let current = f
-                .domain
-                .as_ref()
-                .and_then(|d| fingerprints.get(&format!("{}:{d}", f.check.id)));
-            let dns_changed = last.zip(current).is_some_and(|(a, b)| a != b);
+            let current = f.fingerprint.as_ref().or_else(|| {
+                f.domain
+                    .as_ref()
+                    .and_then(|d| fingerprints.get(&format!("{}:{}:{d}", f.account, f.check.id)))
+            });
+            let different = last.zip(current).is_some_and(|(a, b)| a != b);
+            let dns_changed = different && f.check.category == "dns";
+            let sender_changed = different && !dns_changed;
             drift |= dns_changed;
             let changed = match previous {
                 None | Some(Skip) => matches!(f.status, Warn | Fail | Unknown),
                 Some(status) => status != f.status,
             };
-            if changed || dns_changed {
+            if changed || different {
                 events.push(Event {
                     key: key.clone(),
                     previous,
                     status: f.status,
                     dns_changed,
+                    sender_changed,
                 });
             }
             self.latest.push(Observation {
@@ -93,6 +108,28 @@ impl History {
                 status: f.status,
                 fingerprint: current.or(last).cloned(),
             });
+        }
+        // Remote-only subjects cannot be enumerated during an API outage.
+        let unavailable: std::collections::BTreeSet<_> = results
+            .iter()
+            .filter(|r| {
+                r.inventory_unavailable
+                    || r.check.category == "sender" && r.subject_id.is_none() && r.status == Unknown
+            })
+            .map(|r| &r.account)
+            .collect();
+        if !unavailable.is_empty() {
+            let keys: std::collections::BTreeSet<_> =
+                self.latest.iter().map(|o| o.key.clone()).collect();
+            for mut old in before.into_values() {
+                if unavailable.contains(&old.key.account)
+                    && old.key.subject_id.is_some()
+                    && !keys.contains(&old.key)
+                {
+                    old.status = Unknown;
+                    self.latest.push(old);
+                }
+            }
         }
         self.runs.push(Run {
             timestamp: SystemTime::now()
