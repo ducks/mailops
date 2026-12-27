@@ -5,7 +5,19 @@ mod policy;
 mod spf;
 type Verdict = (Status, String);
 type Query<T> = std::result::Result<T, Verdict>;
+#[derive(Debug)]
+pub(super) struct Answer {
+    values: Vec<String>,
+    // Flattened resolvers cannot attest to a direct publication.
+    path: Option<Vec<String>>,
+}
 pub(super) trait Resolver {
+    async fn selector(&self, name: &str) -> Query<Answer> {
+        Ok(Answer {
+            values: self.lookup(name, "TXT").await?,
+            path: None,
+        })
+    }
     async fn lookup(&self, name: &str, kind: &str) -> Query<Vec<String>>;
     async fn mx_address(&self, name: &str, kind: &str) -> Query<Vec<String>> {
         self.lookup(name, kind).await
@@ -32,9 +44,17 @@ impl<'a, R> Observed<'a, R> {
     }
 }
 impl<R: Resolver> Resolver for Observed<'_, R> {
+    async fn selector(&self, name: &str) -> Query<Answer> {
+        let answer = self.inner.selector(name).await.inspect_err(|_| {
+            self.records.replace(None);
+        })?;
+        if let Some(records) = self.records.borrow_mut().as_mut() {
+            records.insert((name.to_ascii_lowercase(), normalized(&answer.values)));
+        }
+        Ok(answer)
+    }
     async fn lookup(&self, name: &str, kind: &str) -> Query<Vec<String>> {
         let answers = self.inner.lookup(name, kind).await.inspect_err(|_| {
-            // A failing selector can otherwise mask another selector's timeout.
             self.records.replace(None);
         })?;
         if let Some(records) = self.records.borrow_mut().as_mut()
@@ -59,12 +79,22 @@ impl<R: Resolver> Resolver for Observed<'_, R> {
         self.inner.mx_address(name, kind).await
     }
 }
+fn normalized(values: &[String]) -> Vec<String> {
+    let mut values = values.to_vec();
+    values.sort();
+    values.dedup();
+    values
+}
 pub(super) struct Dig;
 fn unavailable() -> Verdict {
     (Unknown, "DNS response unavailable or incomplete".into())
 }
 
 impl Resolver for Dig {
+    async fn selector(&self, name: &str) -> Query<Answer> {
+        let body = response(name, "TXT").await?;
+        selector_answer(&body, name)
+    }
     async fn lookup(&self, name: &str, kind: &str) -> Query<Vec<String>> {
         query(name, kind, false).await
     }
@@ -73,6 +103,9 @@ impl Resolver for Dig {
     }
 }
 async fn query(name: &str, kind: &str, exchange: bool) -> Query<Vec<String>> {
+    answers(&response(name, kind).await?, name, kind, exchange)
+}
+async fn response(name: &str, kind: &str) -> Query<String> {
     if !valid_name(name) {
         return Err((Fail, "Invalid DNS name".into()));
     }
@@ -84,18 +117,75 @@ async fn query(name: &str, kind: &str, exchange: bool) -> Query<Vec<String>> {
     if !result.status.success() {
         return Err(unavailable());
     }
-    answers(
-        &String::from_utf8_lossy(&result.stdout),
-        name,
-        kind,
-        exchange,
-    )
+    Ok(String::from_utf8_lossy(&result.stdout).into_owned())
 }
 fn valid_name(s: &str) -> bool {
     mailops_core::domain(&s.replace('_', "x"))
 }
 
+fn selector_answer(body: &str, name: &str) -> Query<Answer> {
+    resolve(body, name, "TXT", false, true)
+}
+
+fn canonical(name: &str) -> &str {
+    name.strip_suffix('.').unwrap_or(name)
+}
+
 fn answers(body: &str, name: &str, kind: &str, exchange: bool) -> Query<Vec<String>> {
+    Ok(resolve(body, name, kind, exchange, false)?.values)
+}
+
+fn check_section(body: &str, rows: usize, negative: bool) -> Query<()> {
+    let mut counted = false;
+    // +noall +comments +answer omits authority data. Reject truncated
+    // output even when the process itself exited successfully.
+    for line in body.lines() {
+        if let Some(flags) = line.strip_prefix(";; flags:")
+            && flags
+                .split(';')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .any(|v| v == "tc")
+        {
+            return Err(unavailable());
+        }
+        if let Some((_, count)) = line
+            .strip_prefix(";;")
+            .and_then(|l| l.split_once("ANSWER:"))
+        {
+            if count.split(',').next().unwrap().trim().parse::<usize>() != Ok(rows) {
+                return Err(unavailable());
+            }
+            counted = true;
+        }
+    }
+    if !negative && rows == 0 && !counted {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
+fn txt(data: &str, selector: bool) -> Query<String> {
+    if !data.starts_with('"') || !data.ends_with('"') || data.contains('\\') {
+        return Err(unavailable());
+    }
+    if !selector {
+        return Ok(data.trim_matches('"').replace("\" \"", ""));
+    }
+    let mut value = String::new();
+    let inner = data.get(1..data.len() - 1).ok_or_else(unavailable)?;
+    for chunk in inner.split("\" \"") {
+        if chunk.contains('"') {
+            return Err(unavailable());
+        }
+        value.push_str(chunk);
+    }
+    Ok(value)
+}
+
+fn resolve(body: &str, name: &str, kind: &str, exchange: bool, selector: bool) -> Query<Answer> {
+    let mut path = vec![];
     let header = body
         .lines()
         .find(|l| l.starts_with(";;") && l.contains("status:"))
@@ -103,27 +193,57 @@ fn answers(body: &str, name: &str, kind: &str, exchange: bool) -> Query<Vec<Stri
     if !header.contains("status: NOERROR,") && !header.contains("status: NXDOMAIN,") {
         return Err(unavailable());
     }
-    let mut owner = format!("{name}.");
+    let negative = header.contains("status: NXDOMAIN,");
+    let mut owner = if selector {
+        canonical(name).to_ascii_lowercase()
+    } else {
+        format!("{name}.")
+    };
+    let mut seen = BTreeSet::new();
     let records: Vec<_> = body
         .lines()
         .filter(|s| !s.starts_with(';'))
         .map(|l| l.split_ascii_whitespace().collect::<Vec<_>>())
-        .filter(|v| v.len() >= 5 && v[2] == "IN")
+        .filter(|v| !v.is_empty())
         .collect();
+    if selector {
+        check_section(body, records.len(), negative)?;
+    }
     for _ in 0..10 {
+        if !seen.insert(owner.clone()) {
+            return Err(unavailable());
+        }
         let mut values = vec![];
         let mut alias = None;
-        for row in records.iter().filter(|r| r[0].eq_ignore_ascii_case(&owner)) {
+        for row in records.iter().filter(|r| {
+            let name = if selector { canonical(r[0]) } else { r[0] };
+            name.eq_ignore_ascii_case(&owner)
+        }) {
+            if row.len() < 5 || row[2] != "IN" || selector && row[1].parse::<u32>().is_err() {
+                if selector {
+                    return Err(unavailable());
+                }
+                continue;
+            }
             if row[3] == "CNAME" && kind != "CNAME" {
-                alias = Some(row[4]);
+                let target = if selector {
+                    canonical(row[4]).to_ascii_lowercase()
+                } else {
+                    row[4].to_owned()
+                };
+                if selector
+                    && (row.len() != 5
+                        || !valid_name(&target)
+                        || alias.as_ref().is_some_and(|a| a != &target))
+                {
+                    return Err(unavailable());
+                }
+                alias = Some(target);
             }
             if row[3] == kind {
                 let data = row[4..].join(" ");
                 if kind == "TXT" {
-                    if !data.starts_with('"') || !data.ends_with('"') || data.contains('\\') {
-                        return Err(unavailable());
-                    }
-                    values.push(data.trim_matches('"').replace("\" \"", ""));
+                    values.push(txt(&data, selector)?);
                 } else {
                     values.push(data.to_ascii_lowercase())
                 }
@@ -133,9 +253,25 @@ fn answers(body: &str, name: &str, kind: &str, exchange: bool) -> Query<Vec<Stri
             if exchange {
                 return Err((Fail, "MX target is a CNAME".into()));
             }
-            owner = cname.into();
+            if selector {
+                if !values.is_empty() {
+                    return Err(unavailable());
+                }
+                path.push(cname.clone());
+            }
+            owner = cname;
         } else {
-            return Ok(values);
+            if selector
+                && (negative && !values.is_empty()
+                    || !negative && values.is_empty() && !records.is_empty())
+            {
+                // A NOERROR alias without terminal data could be a partial chain.
+                return Err(unavailable());
+            }
+            return Ok(Answer {
+                values,
+                path: selector.then_some(path),
+            });
         }
     }
     Err(unavailable())
@@ -146,12 +282,13 @@ pub(super) async fn inspect(
     d: &str,
     c: Check,
     s: &DomainHealth,
+    selectors: &mut history::dkim::Samples,
 ) -> Verdict {
     let result = match c.id {
         "dns.mx" => exchange(resolver, d, s).await,
         "dns.spf" => spf::inspect(resolver, d, s.policy.require_spf == Some(true)).await,
         "dns.dmarc" => policy::dmarc(resolver, d, s.policy.require_dmarc == Some(true)).await,
-        "dns.dkim" => policy::dkim(resolver, d, s).await,
+        "dns.dkim" => policy::dkim(resolver, d, s, selectors).await,
         _ => Ok((Skip, "Unsupported DNS check".into())),
     };
     result.unwrap_or_else(|e| e)

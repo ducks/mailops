@@ -77,7 +77,7 @@ dns = true
 | routing.catch_all | Checks wildcard activation, declared intent, destination count, outside destinations and isolation. With --details shows the wildcard and targets. An explicitly disabled but active catch-all fails. Ambiguous routing needs review. |
 | dns.mx | Requires explicit MX for inbound mail, compares the complete preference/host set when supplied and checks A or AAAA resolution. Null MX declines mail intentionally. Missing MX may use implicit fallback. Neither proves delivery. |
 | dns.spf | Checks SPF syntax, DNS dependencies and static lookup paths. |
-| dns.dkim | Queries only declared selectors and follows returned CNAME answers. Checks key structure, revocation and RSA size. |
+| dns.dkim | Queries configured selectors and any active names from an already requested account inventory. Follows returned CNAME answers. Checks key structure, revocation and RSA size. |
 | dns.dmarc | Checks DMARC tags, alignment settings, inheritance and mailto report destinations. |
 | tls.imap, tls.smtp | Implicit TLS handshake, hostname, public trust chain, certificate dates and service greeting. Less than 30 days remaining warns. |
 | auth.imap, auth.smtp | One explicitly enabled AUTH PLAIN attempt after TLS verification if advertised. No plaintext fallback. |
@@ -130,7 +130,55 @@ mailops doctor --domain work.example.org --check auth.imap,tls.imap --history
 
 Plain doctor leaves no history. With `--history`, the first successful check establishes a baseline. The next run compares each account, domain and check to its last observation. The baseline advances automatically. Compare this with `mailops drift`, which checks remote inventory against declarations. A change between two healthy DNS policies merits review even when neither policy fails validation.
 
-MailOps compares SHA-256 fingerprints of the resolved MX set, SPF records including visited includes and redirects, DMARC records along the policy walk and keys for declared DKIM selectors. Answer order, TTLs, unrelated TXT at the SPF owner and address rotation are ignored. Formatting edits, selector configuration changes and provider key rotations can trigger alerts. A CNAME change with identical final data can go unnoticed. Unknown or skipped checks preserve the previous fingerprint. A scheduled poll cannot detect changes reversed between runs.
+MailOps compares SHA-256 fingerprints of the resolved MX set, SPF records including visited includes and redirects, DMARC records along the policy walk and DKIM evidence described below. Answer order, TTLs, unrelated TXT at the SPF owner and address rotation are ignored. Formatting edits can trigger alerts. A scheduled poll cannot detect changes reversed between runs.
+
+### Investigating DKIM changes
+
+For a DNS-only check, save this example as mailops.toml in a private directory. Replace the reserved example domain and selector with ones you operate for live checks. The example uses a declared SES domain to establish scope. Neither command reads provider credentials. Both use dig on PATH.
+
+```toml
+version = 1
+[providers.alerts]
+type = "ses"
+region = "us-west-2"
+[[senders.alerts]]
+kind = "domain"
+domain = "alerts.example.org"
+[health.domains."alerts.example.org"]
+selectors = ["s1"]
+```
+
+```sh
+mailops doctor --domain alerts.example.org --check dns.dkim --history --details
+mailops doctor --domain alerts.example.org --check dns.dkim --history --json
+```
+
+These commands share a baseline. Each invocation samples DNS again and advances the baseline automatically. If the first command reports drift and the answer stays the same, the second command has no new drift to report. Inspect the saved run below for earlier transitions. Enabling `--notify` starts a separate baseline. Plain doctor without `--history` leaves no history.
+
+One TXT answer section supplies both the ordered CNAME path and the published data. A change at any visible hop counts even when the final key and health are identical. A direct answer has an empty path. A resolver that hides aliases can mask delegation changes. Doctor cannot recover hidden hops. Owner case, final root dots, TTL, answer order and TXT chunk boundaries do not identify a rotation. Public key comparison uses the effective key type and decoded public bytes. Record comparison also covers tags and formatting under the existing TXT normalization.
+
+A redacted local transition can look like this.
+
+```text
+  CHANGE alerts alerts.example.org dns.dkim  pass -> pass (DNS records changed)
+          s1  delegation changed · public key unchanged
+```
+
+In JSON, `results[].selectors` gives current validation by selector. `--details` can also show the current final target. Local `history.events[].selectors` identifies the affected selectors and their comparisons. The optional `selector_validation` map on an event records other inconclusive or unhealthy selectors. History accepts up to 96 effective names per account and domain. Larger sets cause a local error and leave the baseline intact. The webhook keeps the aggregate `dns_changed` flag and status only for this change. Selector details, targets, records, keys and fingerprints stay out of the payload.
+
+| Observation | Meaning |
+| --- | --- |
+| `delegation_changed` | A visible hop changed, including a switch between direct and delegated publication. |
+| `key_changed` | Two comparable public keys differ. Both this and delegation drift can appear in one transition. |
+| `record_changed` | TXT changed without a known key replacement. Review tags and validation, including revoked (empty p=), invalid or multiple records. |
+| `selector_missing`, `selector_restored` | Publication disappeared or returned after a confirmed absence. Restoration starts fresh path and key comparisons. |
+| `selector_set_changed` | The effective selector list changed. New names get a baseline and removed names drop out. Reordering has no effect. |
+
+NXDOMAIN and a complete empty NOERROR answer indicate absence. A dangling NOERROR alias, conflicting targets, malformed reply, cycle, depth limit, server failure or timeout can leave the result unknown. Each selector keeps its last comparable observation across inconclusive runs. Other selectors can still report confirmed drift. Comparisons across gaps say nothing about continuous publication, intent, compromise or delivery. A passing change normally exits 4. Health and delivery errors retain precedence.
+
+On upgrade, the first complete comparison uses the old resolved-data fingerprint. A difference is labeled `resolved_data_changed` without attributing it to a selector. An inconclusive run leaves that comparison pending. New path and key evidence starts silently. The old digest cannot reveal a previous target. Private history stores fingerprints in place of records, public bytes and DNS targets.
+
+To enforce a specific delegation, list expected CNAME records in a file and run `mailops dns diff alerts.example.org --file dns.json` as described in [the operator guide](operations.md#dns). That literal comparison remains independent of the moving history baseline.
 
 The latest observations and up to 30 runs of transition history live under .mailops/health/ in private directories (0700) and atomic files (0600). Runs are scoped by config filename, domain and provider filters, selected checks, automatic versus explicit selection and notification mode. Changing scope starts a separate baseline. Concurrent runs in one scope fail fast. Checks that disappear from the configuration drop out of the baseline. Keep this directory private and out of Git. Inspect recent events locally with the following command.
 
@@ -246,7 +294,14 @@ mailops doctor --check sender.return_path,sender.return_path_dns
 mailops doctor --check sender.verification --history --notify
 ```
 
-DNS-only runs require no provider credentials and use configured health selectors. With sender discovery, dns.dkim also uses active public selectors and follows bounded CNAME answers. Pending selectors stay separate. An outbound-only domain skips ordinary MX unless expected_mx was declared. A custom return path is checked at its own DNS owner. Optional mail service checks still need a specific account. Never infer message authentication or delivery from these observations.
+DNS-only runs use the domain's health selectors plus the matching account's declared domain sender `dkim_selectors`. Health selectors apply across accounts using that domain. When doctor already loads a snapshot (for example with sender checks), it also merges the matching domain's active selector names for that account. It never enumerates arbitrary names or adds a request for rotation monitoring.
+
+- SES domain DkimAttributes.Tokens supply the selector labels. The adapter also reads signing enabled, origin, replica parent region where available, current RSA size, signing hosted zone and status (success, pending, not started, failed, temporary failure or unknown). There is no separate pending selector or rotation flag. The hosted zone does not pin a DNS target.
+- Postmark DKIMHost supplies the active label. DKIMPendingHost and DKIMUpdateStatus (Pending or Verified) describe possible rotation separately. DKIMVerified records previous verification, unverified or unknown, and WeakDKIM reports weakness. The adapter discards TXT values. Sender diagnostics show pending selectors. DNS does not query them unless independently configured or active.
+
+Provider status and observed DNS can disagree. For a future comparison, keep configured names, provider candidates (including pending names) and observed paths distinct, and require an explicit choice before monitoring additional candidates.
+
+An outbound-only domain skips ordinary MX unless expected_mx was declared. A custom return path is checked at its own DNS owner. Optional mail service checks still need a specific account. Never infer message authentication or delivery from these observations.
 
 Missing declared senders, failed verification, disabled signing and confirmed assertion violations fail. Pending or unconfirmed state warns. Inconclusive data or transient API failures produce unknown. A provider access error exits 3 without marking identities missing. A complete SES read can exceed the default timeout. See docs/ses.md.
 

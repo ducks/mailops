@@ -132,7 +132,9 @@ pub(super) async fn dmarc(r: &impl Resolver, d: &str, required: bool) -> Query<V
     ))
 }
 
-fn key(txt: &str) -> Query<Verdict> {
+use history::dkim::{Sample, Samples, Validation};
+
+fn key(txt: &str, sample: &mut Sample) -> Query<Verdict> {
     let t = tags(txt)?;
     if t.get("v")
         .is_some_and(|v| v != "DKIM1" || !txt.trim_start().starts_with('v'))
@@ -143,12 +145,14 @@ fn key(txt: &str) -> Query<Verdict> {
         return Err(bad("Missing public key tag"));
     };
     if raw.is_empty() {
+        sample.validation = Validation::Revoked;
         return Err(bad("Revoked DKIM key"));
     }
     let bytes = STANDARD
         .decode(raw.split_ascii_whitespace().collect::<String>())
         .map_err(|_| bad("Invalid key encoding"))?;
-    match t.get("k").map_or("rsa", String::as_str) {
+    let kind = t.get("k").map_or("rsa", String::as_str);
+    let verdict = match kind {
         "ed25519" if bytes.len() == 32 && bytes.iter().any(|b| *b != 0) => {
             Ok((Pass, "Ed25519 key present".into()))
         }
@@ -180,9 +184,41 @@ fn key(txt: &str) -> Query<Verdict> {
             ))
         }
         _ => Err(bad("Invalid or unsupported DKIM key type or size")),
+    }?;
+    sample.key = Some(history::digest(&(kind, bytes)));
+    sample.validation = if verdict.0 == Pass {
+        Validation::Valid
+    } else {
+        Validation::Weak
+    };
+    Ok(verdict)
+}
+
+fn validate(answer: Answer, sample: &mut Sample) -> Verdict {
+    if answer.values.is_empty() {
+        sample.validation = Validation::Missing;
+        return bad("Selector missing");
+    }
+    sample.record = Some(history::digest(&normalized(&answer.values)));
+    if let Some(path) = answer.path {
+        sample.path = Some(history::digest(&path));
+        sample.target = path.last().cloned();
+    }
+    if let [txt] = answer.values.as_slice() {
+        sample.validation = Validation::Invalid;
+        key(txt, sample).unwrap_or_else(|e| e)
+    } else {
+        sample.validation = Validation::Multiple;
+        bad("Multiple DKIM records")
     }
 }
-pub(super) async fn dkim(r: &impl Resolver, d: &str, s: &DomainHealth) -> Query<Verdict> {
+
+pub(super) async fn dkim(
+    r: &impl Resolver,
+    d: &str,
+    s: &DomainHealth,
+    samples: &mut Samples,
+) -> Query<Verdict> {
     if s.selectors.is_empty() {
         return Ok((
             if s.policy.require_dkim == Some(true) {
@@ -195,14 +231,16 @@ pub(super) async fn dkim(r: &impl Resolver, d: &str, s: &DomainHealth) -> Query<
     }
     let mut status = Pass;
     let mut summary = vec![];
-    for sel in &s.selectors {
-        let result = match r.lookup(&format!("{sel}._domainkey.{d}"), "TXT").await {
+    // Pre-fill unknowns so cancellation at the shared deadline retains completed samples.
+    samples.extend(
+        s.selectors
+            .iter()
+            .map(|sel| (sel.clone(), Sample::default())),
+    );
+    for (sel, sample) in samples {
+        let result = match r.selector(&format!("{sel}._domainkey.{d}")).await {
             Err(e) => e,
-            Ok(values) => match values.as_slice() {
-                [] => bad("Selector missing"),
-                [txt] => key(txt).unwrap_or_else(|e| e),
-                _ => bad("Multiple DKIM records"),
-            },
+            Ok(answer) => validate(answer, sample),
         };
         status = match (status, result.0) {
             (Fail, _) | (_, Fail) => Fail,

@@ -607,6 +607,10 @@ fn active_dns_evidence_is_independent_and_mx_is_outbound_only() {
     fs::write(&dig,r#"#!/bin/sh
 echo ';; status: NOERROR,'
 echo "$8 ${10}" >> queries
+if [ "$8" = active._domainkey.receipts.example.org. ]; then
+    echo ';; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0'
+    exit 0
+fi
 echo 'bounce.receipts.example.org. 60 IN CNAME target.example.org.'
 echo 'bounce.alerts.example.org. 60 IN MX 10 feedback-smtp.us-west-2.amazonses.com.'
 for key in a z; do

@@ -1,4 +1,7 @@
 use super::*;
+async fn inspect(r: &impl Resolver, d: &str, c: Check, s: &DomainHealth) -> Verdict {
+    super::inspect(r, d, c, s, &mut Map::new()).await
+}
 const ROOT: &str = "mail.example.org";
 
 #[derive(Default)]
@@ -223,4 +226,52 @@ async fn dkim_rsa_key_size_is_reported() {
     let (status, msg) = inspect(&r, ROOT, DKIM, &s).await;
     assert_eq!(status, Warn, "{msg}");
     assert!(msg.contains("1024"))
+}
+
+#[test]
+fn selector_requires_a_complete_unambiguous_reply() {
+    let parse = |rows: &str| selector_answer(&format!(";; status: NOERROR,\n{rows}"), ROOT);
+    for rows in [
+        "",
+        ";; flags: qr tc; QUERY: 1, ANSWER: 0,",
+        ";; flags: qr; QUERY: 1, ANSWER: 1,",
+        "mail.example.org. 1 IN CNAME x.example.",
+        "mail.example.org. 1 IN CNAME x.example.\nx.example. 1 IN CNAME mail.example.org.",
+        "mail.example.org. 1 IN CNAME x.example.\nmail.example.org. 2 IN CNAME y.example.\ny.example. 1 IN TXT \"abc\"",
+        "mail.example.org. 1 IN CNAME x.example.\nmail.example.org. 1 IN TXT \"abc\"",
+        "mail.example.org. 1 IN TXT",
+        "mail.example.org. 1 IN TXT \"broken",
+        "mail.example.org. 1 IN TXT \"a\" unquoted \"b\"",
+        "mail.example.org. 1 IN CNAME -bad.name.",
+    ] {
+        assert_eq!(parse(rows).unwrap_err().0, Unknown, "{rows}");
+    }
+    let mut chain = format!("{ROOT} 1 IN CNAME x0.example.\n");
+    for i in 0..9 {
+        chain.push_str(&format!("x{i}.example. 1 IN CNAME x{}.example.\n", i + 1));
+    }
+    assert!(parse(&(chain + "x9.example. 1 IN TXT \"abc\"")).is_err());
+    assert!(selector_answer(";; status: SERVFAIL,", ROOT).is_err());
+    assert!(
+        selector_answer(";; status: NXDOMAIN,", ROOT)
+            .unwrap()
+            .values
+            .is_empty()
+    );
+    assert!(
+        parse(";; flags: qr; QUERY: 1, ANSWER: 0,")
+            .unwrap()
+            .values
+            .is_empty()
+    );
+    assert_eq!(
+        parse("mail.example.org. 1 IN TXT \"abc\"").unwrap().path,
+        Some(vec![])
+    );
+}
+
+#[tokio::test]
+async fn flattened_txt_does_not_imply_direct_publication() {
+    let fixture = Fixture::default().txt(ROOT, "abc");
+    assert!(fixture.selector(ROOT).await.unwrap().path.is_none());
 }

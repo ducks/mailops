@@ -366,3 +366,5 @@ fn webhook_requires_explicit_online_opt_in_and_redacts_invalid_urls() {
     }
     assert!(!d.path().join(".mailops").exists());
 }
+
+mod rotation;
