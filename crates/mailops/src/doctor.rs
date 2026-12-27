@@ -125,6 +125,14 @@ async fn inventory(a: &Account, limit: Duration) -> (Status, &'static str, Optio
     }
 }
 pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
+    run_with_roots(path, opt, service::public_roots).await
+}
+
+async fn run_with_roots(
+    path: &std::path::Path,
+    opt: &Options,
+    roots: fn() -> tokio_rustls::rustls::RootCertStore,
+) -> Outcome {
     if opt
         .check
         .iter()
@@ -440,6 +448,7 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
                     tls.id == IMAP_TLS.id,
                     opt.wants(auth),
                     limit,
+                    roots,
                 )
                 .await;
                 for (check, (status, evidence)) in [(tls, connection), (auth, login)] {
@@ -607,4 +616,39 @@ fn print_selector_changes(e: &Value) {
             println!("          {sel}  {}", parts.join(" · "));
         }
     }
+}
+
+// Only the test executable can trust the disposable Mailpit certificate.
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "run with make e2e"]
+async fn local_mail_probe() {
+    use tokio_rustls::rustls::{
+        RootCertStore,
+        pki_types::{CertificateDer, pem::PemObject},
+    };
+    fn fixture_roots() -> RootCertStore {
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_file("smtp.pem").unwrap())
+            .unwrap();
+        roots
+    }
+    assert_eq!(std::env::var("MAILOPS_E2E").as_deref(), Ok("mailpit"));
+    let cli = Cli::parse_from([
+        "mailops",
+        "doctor",
+        "--check",
+        "dns.dkim,tls.smtp,auth.smtp",
+        "--history",
+        "--timeout",
+        "4",
+    ]);
+    let Command::Doctor(options) = cli.command else {
+        unreachable!()
+    };
+    let report = run_with_roots(&cli.config, &options, fixture_roots)
+        .await
+        .unwrap();
+    fs::write("report.json", serde_json::to_vec(&report).unwrap()).unwrap();
 }

@@ -72,11 +72,16 @@ async fn secure<T: AsyncRead + AsyncWrite + Unpin>(
     ))
 }
 
+pub(super) fn public_roots() -> rustls::RootCertStore {
+    rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
+}
+
 pub(super) async fn inspect(
     service: Option<&Service>,
     imap: bool,
     login: bool,
     limit: Duration,
+    roots: fn() -> rustls::RootCertStore,
 ) -> (ResultItem, ResultItem) {
     let skip = (Skip, "Service disabled or offline".to_string());
     let Some(s) = service else {
@@ -85,12 +90,10 @@ pub(super) async fn inspect(
     let auth = login && s.authenticate;
     let port = s.port.unwrap_or(if imap { 993 } else { 465 });
     let connect = async {
-        let roots =
-            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let tcp = TcpStream::connect((s.host.as_str(), port))
             .await
             .map_err(|_| unknown())?;
-        secure(tcp, &s.host, roots, imap).await
+        secure(tcp, &s.host, roots(), imap).await
     };
     let (mut stream, connection) = match timeout(limit, connect)
         .await

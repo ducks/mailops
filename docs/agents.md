@@ -39,6 +39,34 @@ crates/mailops/tests/providers/inspection.rs exercises read-only adapters throug
 
 Run `make doctor` to inspect the synthetic config offline. The check catalog, policies, findings and routing graph live in crates/mailops-core/src/health/. The root Document preserves health across edits while planning consumes only the resolved Config. The doctor runner in crates/mailops/src/doctor.rs schedules inventory, DNS and mail checks. DNS tests inject a Resolver. Service tests use in-memory TLS and scripted exchanges. CLI tests in crates/mailops/tests/diagnostics/health.rs verify filtering, redaction, timeouts and read-only requests. Never use the operator inventory as a test fixture.
 
+### Local SMTP and DKIM integration test
+
+Run `make e2e` from the repository root after dependency setup. It needs Python 3.9+, OpenSSL, Mailpit, dnsmasq and dig on PATH. The test uses ephemeral loopback ports and runs without root. If only Mailpit is missing, this command supplies the version tested with the repository's pinned nixpkgs.
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' shell github:NixOS/nixpkgs/9fbb54b33e91ee4ca368e35a78e0613c720600b3#mailpit -c make e2e
+```
+
+The regular CLI must reject the temporary server certificate and leave no history. Then a Rust test executable trusts just that certificate and runs doctor in a fresh process for every observation. It rotates a synthetic SMTP password, checks rejection and recovery, stops and restarts Mailpit, and verifies that the inbox stays empty. Two expected SMTP 535 responses appear in the server log.
+
+The same history scope tracks a delegation move followed by a public key replacement. A wrapper directs real dig queries to a private dnsmasq process with no upstream resolver. The test changes only disposable local records, checks that each change appears once, and removes its temporary files and servers on exit. It exercises published DNS evidence and SMTP authentication independently. It does not sign or deliver messages.
+
+This target runs separately from `make check` so the standard suite needs no server binaries. The ignored `doctor::local_mail_probe` test is its driver.
+
+### Opt-in public DNS test
+
+**This writes real DNS records.** Run only with explicit permission for the chosen lab. The live target is separate from `make check` and `make e2e`. To exercise its ownership and cleanup safeguards without any network access, run `python3 -B -m unittest discover -s scripts -p test_live_dkim.py`.
+
+Use a Name.com zone you control with an empty `mailops-lab` subtree, no apex wildcard and at most 97 records. Supply the full lab name, replacing the reserved example. Install Python 3.10+, OpenSSL with Ed25519, dig with DNS-over-HTTPS, Nushell and the Name.com CLI checkout at `~/dev/namecom-cli`. Configure production Name.com credentials outside this checkout. Run from a trusted checkout after `make setup`.
+
+```sh
+make e2e-live LAB=mailops-lab.example.org
+```
+
+The script reads the zone and creates two temporary TXT records and a selector CNAME under a random child of the lab. It replaces its own records by deletion and creation. The public keys are disposable. No messages, provider sender requests or webhooks are sent. The script tests delegation drift, key replacement, revocation, absence, restoration and quiet repeats in the actual CLI. It queries Google, Cloudflare, Quad9 and AdGuard over HTTPS and directs dig to a resolver showing the expected response before advancing history. This samples public visibility at individual resolvers. Cached data can persist elsewhere. Allow up to 12 minutes per transition.
+
+The script prints a private temporary directory. It records mutation intent and confirmed record IDs in records.json, verifies each write, and checks that the original zone is intact after cleanup. Avoid concurrent edits. On failure or interruption inspect that file and re-read Name.com before intervening. An uncertain create may have succeeded. Never delete by name alone or assume a record with a changed value still belongs to the test. Successful runs remove their temporary directory. A forced kill may require manual cleanup.
+
 ## What to preserve
 
 - Import and planning are read-only against providers. Import leaves existing resources unmanaged. Removing a declaration never authorizes deletion. Preserve dynamically created aliases.

@@ -1,6 +1,6 @@
-.PHONY: help setup fmt format lint test check build demo doctor transactional-demo clean install package-check release-check release
+.PHONY: help setup fmt format lint test check build demo doctor transactional-demo e2e e2e-live clean install package-check release-check release
 help:
-	@echo 'setup fmt lint test check build demo doctor transactional-demo clean install package-check release-check release'
+	@echo 'setup fmt lint test check build demo doctor transactional-demo e2e e2e-live clean install package-check release-check release'
 setup:
 	cargo fetch --locked
 fmt format:
@@ -17,6 +17,12 @@ build:
 transactional-demo:
 	cargo run --locked --offline --quiet -- --config examples/transactional.toml validate
 	cargo test --locked --offline --test workflow transactional::transactional_walkthrough -- --exact --nocapture
+e2e:
+	python3 scripts/local-mail.py
+e2e-live:
+	python3 -B -m unittest discover -s scripts -p test_live_dkim.py
+	cargo build --locked --offline -p mailops --bin mailops
+	python3 scripts/live_dkim.py
 doctor:
 	cargo run --locked --offline --quiet -- --config examples/transactional.toml validate
 	cargo run --locked --offline --quiet -- --config examples/health.toml doctor --offline --check routing --details
