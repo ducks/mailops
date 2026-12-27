@@ -2,8 +2,9 @@
 
 Release dates use UTC. Each version covers `mailops`, `mailops-core` and `mailops-provider`.
 
-## Unreleased
+## 20261227.0.0 — 2026-12-27
 
+- Report DKIM delegation, key and TXT changes per selector in doctor history, including a CNAME change that leaves the public key unchanged. Use --details or --json to inspect transitions locally. Webhook payloads remain aggregate.
 - Inspect and import outbound domain and email senders with experimental Amazon SES v2 and Postmark adapters. Compare account-scoped assertions in plan, drift and audit. A read-only conflict blocks mixed-provider apply.
 - Add sender verification, signing and custom bounce-domain checks to Doctor, including provider and DNS evidence, history and opt-in HTTPS notifications. Try make transactional-demo offline.
 
