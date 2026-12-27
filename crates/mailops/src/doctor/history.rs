@@ -9,6 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(super) mod dkim;
 const KEEP: usize = 30;
 
 pub(super) fn digest(value: &impl Serialize) -> String {
@@ -38,9 +39,22 @@ struct Observation {
     key: Key,
     status: Status,
     fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selectors: Option<dkim::Samples>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    legacy_pending: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Event {
+    #[serde(flatten)]
+    alert: Alert,
+    #[serde(flatten)]
+    changes: dkim::Changes,
+}
+
+// Only this aggregate is sent, including when retrying persisted events.
+#[derive(Serialize, Deserialize)]
+struct Alert {
     #[serde(flatten)]
     key: Key,
     previous: Option<Status>,
@@ -62,7 +76,7 @@ struct History {
     runs: Vec<Run>,
 }
 impl History {
-    fn record(&mut self, results: &[Finding], fingerprints: &Map<String>, notify: bool) -> bool {
+    fn record(&mut self, results: &[Finding], inventory: &dkim::Inventory, notify: bool) -> bool {
         let before: std::collections::BTreeMap<_, _> = std::mem::take(&mut self.latest)
             .into_iter()
             .map(|obs| (obs.key.clone(), obs))
@@ -81,12 +95,22 @@ impl History {
             let old = before.get(&key);
             let previous = old.map(|o| o.status);
             let last = old.and_then(|o| o.fingerprint.as_ref());
-            let current = f.fingerprint.as_ref().or_else(|| {
-                f.domain
-                    .as_ref()
-                    .and_then(|d| fingerprints.get(&format!("{}:{}:{d}", f.account, f.check.id)))
-            });
-            let different = last.zip(current).is_some_and(|(a, b)| a != b);
+            let current = f.fingerprint.as_ref();
+            let aggregate_changed = last.zip(current).is_some_and(|(a, b)| a != b);
+            let samples = dkim::samples_for(inventory, f);
+            let prior = old.and_then(|o| o.selectors.as_ref());
+            let legacy =
+                last.is_some() && (prior.is_none() || old.is_some_and(|o| o.legacy_pending));
+            let (selectors, changes, different) = if let Some(samples) = samples {
+                let (next, mut changes) = dkim::advance(samples, prior, !f.inventory_unavailable);
+                // The aggregate is compatible with v1, but can lag individual
+                // selectors during outages. Only use it for migration.
+                changes.resolved_data_changed = legacy && aggregate_changed;
+                let different = changes.any();
+                (Some(next), changes, different)
+            } else {
+                (prior.cloned(), dkim::Changes::default(), aggregate_changed)
+            };
             let dns_changed = different && f.check.category == "dns";
             let sender_changed = different && !dns_changed;
             drift |= dns_changed;
@@ -96,17 +120,22 @@ impl History {
             };
             if changed || different {
                 events.push(Event {
-                    key: key.clone(),
-                    previous,
-                    status: f.status,
-                    dns_changed,
-                    sender_changed,
+                    changes,
+                    alert: Alert {
+                        key: key.clone(),
+                        previous,
+                        status: f.status,
+                        dns_changed,
+                        sender_changed,
+                    },
                 });
             }
             self.latest.push(Observation {
                 key,
                 status: f.status,
                 fingerprint: current.or(last).cloned(),
+                legacy_pending: selectors.is_some() && legacy && current.is_none(),
+                selectors,
             });
         }
         // Remote-only subjects cannot be enumerated during an API outage.
@@ -123,7 +152,7 @@ impl History {
                 self.latest.iter().map(|o| o.key.clone()).collect();
             for mut old in before.into_values() {
                 if unavailable.contains(&old.key.account)
-                    && old.key.subject_id.is_some()
+                    && (old.key.subject_id.is_some() || old.key.id == DKIM.id)
                     && !keys.contains(&old.key)
                 {
                     old.status = Unknown;
@@ -223,7 +252,10 @@ impl Session {
             .runs
             .iter()
             .filter(|r| r.pending)
-            .map(|r| json!({"timestamp":r.timestamp,"events":r.events}))
+            .map(|r| {
+                let events: Vec<_> = r.events.iter().map(|e| &e.alert).collect();
+                json!({"timestamp":r.timestamp,"events":events})
+            })
             .collect();
         let Some(url) = self.webhook.clone() else {
             return Ok(false);
@@ -240,7 +272,7 @@ impl Session {
     pub(super) async fn finish(
         mut self,
         results: &[Finding],
-        fingerprints: &Map<String>,
+        inventory: &dkim::Inventory,
         limit: Duration,
         report: &mut Value,
     ) -> std::result::Result<(), (u8, String)> {
@@ -250,9 +282,17 @@ impl Session {
         {
             return Err(local("health alert backlog full, restore webhook delivery"));
         }
-        let drift = self
-            .data
-            .record(results, fingerprints, self.webhook.is_some());
+        let drift = self.data.record(results, inventory, self.webhook.is_some());
+        if self.data.latest.iter().any(|o| {
+            o.selectors
+                .as_ref()
+                .is_some_and(|s| s.len() > dkim::MAX_SELECTORS)
+        }) {
+            return Err(local(format!(
+                "health history supports at most {} DKIM selectors per account and domain",
+                dkim::MAX_SELECTORS
+            )));
+        }
         self.save().map_err(local)?;
         if drift && report["exit_code"] == 0 {
             report["exit_code"] = json!(4);
@@ -315,14 +355,50 @@ mod tests {
             runs: vec![],
         };
         for _ in 0..KEEP + 4 {
-            h.record(&[finding(Fail)], &Map::new(), true);
+            h.record(&[finding(Fail)], &Default::default(), true);
         }
         assert_eq!(h.runs.len(), KEEP);
         assert_eq!(h.runs.iter().filter(|r| r.pending).count(), 1);
-        assert_eq!(h.runs[0].events[0].previous, None);
+        assert_eq!(h.runs[0].events[0].alert.previous, None);
         assert!(h.runs.last().unwrap().events.is_empty());
-        h.record(&[finding(Skip)], &Map::new(), true);
-        assert_eq!(h.runs.last().unwrap().events[0].status, Skip);
+        h.record(&[finding(Skip)], &Default::default(), true);
+        assert_eq!(h.runs.last().unwrap().events[0].alert.status, Skip);
+    }
+
+    #[tokio::test]
+    async fn oversized_selector_inventory_leaves_history_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.json");
+        let session = Session {
+            _lock: File::open(dir.path()).unwrap(),
+            path: path.clone(),
+            data: History {
+                version: 1,
+                latest: vec![],
+                runs: vec![],
+            },
+            webhook: None,
+        };
+        session.save().unwrap();
+        let before = fs::read(&path).unwrap();
+        let samples = (0..=dkim::MAX_SELECTORS)
+            .map(|n| (format!("s{n}"), dkim::Sample::default()))
+            .collect();
+        let inventory =
+            dkim::Inventory::from([(("workspace".into(), "mail.example.org".into()), samples)]);
+        let dns = DKIM.finding(
+            "workspace",
+            Some("mail.example.org"),
+            Instant::now(),
+            Unknown,
+            "timeout",
+        );
+        let error = session
+            .finish(&[dns], &inventory, Duration::from_secs(1), &mut json!({}))
+            .await
+            .unwrap_err();
+        assert_eq!(error.0, 1);
+        assert_eq!(before, fs::read(&path).unwrap());
     }
 
     #[tokio::test]
@@ -359,11 +435,11 @@ mod tests {
             }
             bodies
         });
-        for (status, expected) in [
-            (Pass, Value::Null),
-            (Fail, json!("pending")),
-            (Pass, json!("delivered")),
-            (Pass, Value::Null),
+        for (status, path_hash, expected) in [
+            (Pass, "old", Value::Null),
+            (Fail, "new", json!("pending")),
+            (Pass, "new", json!("delivered")),
+            (Pass, "new", Value::Null),
         ] {
             let data = if path.exists() {
                 serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
@@ -381,10 +457,28 @@ mod tests {
                 webhook: Some(url.clone()),
             };
             let mut report = json!({"exit_code":0});
+            let sample = dkim::Sample {
+                validation: dkim::Validation::Valid,
+                path: Some(digest(&path_hash)),
+                target: Some("secret.example.org".into()),
+                record: Some(digest(&"record")),
+                key: Some(digest(&"public")),
+            };
+            let inventory = dkim::Inventory::from([(
+                ("workspace".into(), "mail.example.org".into()),
+                Map::from([("private-selector".into(), sample)]),
+            )]);
+            let dns = DKIM.finding(
+                "workspace",
+                Some("mail.example.org"),
+                Instant::now(),
+                Pass,
+                "sensitive",
+            );
             session
                 .finish(
-                    &[finding(status)],
-                    &Map::new(),
+                    &[finding(status), dns],
+                    &inventory,
                     Duration::from_secs(3),
                     &mut report,
                 )
@@ -393,10 +487,24 @@ mod tests {
             assert_eq!(report["notification"], expected);
             if expected == "pending" {
                 assert_eq!(report["exit_code"], 3);
+                let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                // Retry a legacy event alongside a new local selector transition.
+                let events = &mut saved["runs"][1]["events"];
+                events[0].as_object_mut().unwrap().remove("sender_changed");
+                assert_eq!(
+                    events[1]["selectors"]["private-selector"]["key"],
+                    "unchanged"
+                );
+                fs::write(&path, saved.to_string()).unwrap();
             }
         }
         let bodies = capture.join().unwrap();
         assert_eq!(bodies[0]["runs"][0], bodies[1]["runs"][0]);
+        let alert = &bodies[0]["runs"][0]["events"][1];
+        assert_eq!(
+            alert,
+            &json!({"account":"workspace","domain":"mail.example.org","id":"dns.dkim","status":"pass","previous":"pass","dns_changed":true,"sender_changed":false})
+        );
         let recovered = &bodies[1]["runs"][1]["events"][0];
         assert_eq!(recovered["id"], "auth.imap");
         assert_eq!(recovered["previous"], "fail");

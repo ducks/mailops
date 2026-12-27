@@ -42,9 +42,9 @@ pub struct Options {
     /// Treat warnings as failures.
     #[arg(long)]
     strict: bool,
-    /// Include sensitive routing addresses.
+    /// Include sensitive routing addresses and current DKIM targets.
     #[arg(long)]
-    details: bool,
+    pub(super) details: bool,
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..=300))]
     timeout: Option<u64>,
     #[arg(long,value_parser=["json","human"])]
@@ -184,7 +184,7 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
         .history
         .then(|| history::Session::open(path, opt, &selected))
         .transpose()?;
-    let mut fingerprints = Map::new();
+    let mut selectors = history::dkim::Inventory::new();
     for (name, a) in &config.providers {
         if opt
             .provider
@@ -394,6 +394,8 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
                         || configured
                         || !settings.expected_mx.is_empty(),
                 );
+            let mut fingerprint = None;
+            let mut samples = Map::new();
             let (status, evidence) =
                 if outbound && check.id == MX.id && settings.expected_mx.is_empty() {
                     (Skip, "Outbound-only domain, no inbound MX expected".into())
@@ -401,17 +403,29 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
                     (Skip, "DNS disabled or offline".into())
                 } else {
                     let resolver = dns::Observed::new(&dns::Dig, *check, opt.history);
-                    let verdict = timeout(limit, dns::inspect(&resolver, d, *check, &settings))
-                        .await
-                        .unwrap_or((Unknown, "DNS check timed out".into()));
-                    if !matches!(verdict.0, Unknown | Skip)
-                        && let Some(hash) = resolver.fingerprint()
-                    {
-                        fingerprints.insert(format!("{name}:{}:{d}", check.id), hash);
+                    let verdict = timeout(
+                        limit,
+                        dns::inspect(&resolver, d, *check, &settings, &mut samples),
+                    )
+                    .await
+                    .unwrap_or((Unknown, "DNS check timed out".into()));
+                    if !matches!(verdict.0, Unknown | Skip) {
+                        fingerprint = resolver.fingerprint();
                     }
                     verdict
                 };
-            results.push(check.finding(name, Some(d), start, status, evidence));
+            let mut finding = check.finding(name, Some(d), start, status, evidence);
+            finding.fingerprint = fingerprint;
+            if check.id == DKIM.id && enabled && !opt.offline {
+                finding.inventory_unavailable = caps.senders.is_some()
+                    && (sender_checks || opt.wants(API))
+                    && snapshot.is_none();
+                if finding.inventory_unavailable {
+                    finding.fingerprint = None;
+                }
+                selectors.insert((name.clone(), d.clone()), samples);
+            }
+            results.push(finding);
         }
         for (service, tls, auth) in [
             (&settings.imap, IMAP_TLS, IMAP_AUTH),
@@ -470,14 +484,30 @@ pub async fn run(path: &std::path::Path, opt: &Options) -> Outcome {
     };
     let mut report = json!({"configuration":"valid","ok":code==0,"exit_code":code,"accounts":accounts,"writes":"not tested","results":results,
         "summary":{"pass":count(Pass),"warn":count(Warn),"fail":count(Fail),"skip":count(Skip),"unknown":count(Unknown)}});
+    for (finding, item) in results
+        .iter()
+        .zip(report["results"].as_array_mut().unwrap())
+    {
+        if let Some(samples) = history::dkim::samples_for(&selectors, finding) {
+            for (selector, sample) in samples {
+                let mut state = json!({"validation":sample.validation});
+                if opt.details
+                    && let Some(target) = &sample.target
+                {
+                    state["target"] = json!(target);
+                }
+                item["selectors"][selector] = state;
+            }
+        }
+    }
     if let Some(session) = history {
         session
-            .finish(&results, &fingerprints, limit, &mut report)
+            .finish(&results, &selectors, limit, &mut report)
             .await?;
     }
     Ok(report)
 }
-pub fn print(v: &Value) {
+pub fn print(v: &Value, details: bool) {
     if let Some(items) = v["checks"].as_array() {
         for c in items {
             println!(
@@ -506,6 +536,15 @@ pub fn print(v: &Value) {
             item["id"].as_str().unwrap(),
             item["evidence"].as_str().unwrap().escape_debug()
         );
+        if details && let Some(samples) = item["selectors"].as_object() {
+            for (sel, sample) in samples {
+                if sample["validation"] == "unknown" {
+                    println!("          {sel} lookup inconclusive");
+                } else if let Some(target) = sample["target"].as_str() {
+                    println!("          {sel} resolves to {target}");
+                }
+            }
+        }
         if matches!(status, "warn" | "fail" | "unknown") {
             println!("          {}", item["remediation"].as_str().unwrap())
         }
@@ -527,6 +566,9 @@ pub fn print(v: &Value) {
                     ""
                 }
             );
+            if details {
+                print_selector_changes(e);
+            }
         }
     }
     if let Some(status) = v["notification"].as_str() {
@@ -537,4 +579,32 @@ pub fn print(v: &Value) {
         "{} passed, {} warnings, {} failed, {} skipped, {} unknown",
         s["pass"], s["warn"], s["fail"], s["skip"], s["unknown"]
     );
+}
+
+fn print_selector_changes(e: &Value) {
+    if e["selector_set_changed"] == true {
+        println!("          selector set changed");
+    }
+    if e["resolved_data_changed"] == true {
+        println!("          resolved data changed since legacy baseline");
+    }
+    if let Some(changes) = e["selectors"].as_object() {
+        for (sel, change) in changes {
+            let mut parts: Vec<_> = change["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| match v.as_str().unwrap() {
+                    "key_changed" => "public key changed".to_owned(),
+                    change => change.replace('_', " "),
+                })
+                .collect();
+            for (field, label) in [("delegation", "delegation"), ("key", "public key")] {
+                if change[field] == "unchanged" {
+                    parts.push(format!("{label} unchanged"));
+                }
+            }
+            println!("          {sel}  {}", parts.join(" · "));
+        }
+    }
 }

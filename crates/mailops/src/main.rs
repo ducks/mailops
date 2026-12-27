@@ -461,8 +461,8 @@ async fn main() -> ExitCode {
         Ok(v) => {
             if machine {
                 println!("{v}")
-            } else if matches!(cli.command, Command::Doctor(_)) {
-                doctor::print(&v)
+            } else if let Command::Doctor(opt) = &cli.command {
+                doctor::print(&v, opt.details)
             } else if matches!(cli.command, Command::Demo) {
                 demo::print(&v)
             } else if let Command::Senders { command } = &cli.command {
